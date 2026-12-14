@@ -11,15 +11,47 @@ export interface ElevenLabsOutboundCallResult {
   message: string;
 }
 
+export const ELEVENLABS_PHONE_FORMATS = ["e164", "trunk_prefix"] as const;
+export type ElevenLabsPhoneFormat = (typeof ELEVENLABS_PHONE_FORMATS)[number];
+export const DEFAULT_ELEVENLABS_TRUNK_PREFIX = "99999";
+
+export function normalizeTrunkPrefix(raw: string | null | undefined): string {
+  const cleaned = (raw ?? "").replace(/\D/g, "").slice(0, 15);
+  return cleaned || DEFAULT_ELEVENLABS_TRUNK_PREFIX;
+}
+
 /**
  * Converte telefone brasileiro normalizado (ou bruto) para formato E.164 com '+'.
  * Ex.: "5561991640073" -> "+5561991640073"
  */
 export function formatE164Phone(phone: string): string {
+  return formatOutboundSipPhone(phone, "e164");
+}
+
+/**
+ * Formata o número de destino (`to_number`) enviado à ElevenLabs conforme a configuração:
+ * - "e164": formato padrão com '+' e DDI (ex.: "+5562983420314")
+ * - "trunk_prefix": prefixo do tronco + DDD + número, sem '+' e sem DDI 55 (ex.: "9999962983420314")
+ */
+export function formatOutboundSipPhone(
+  phone: string,
+  format?: string | null,
+  trunkPrefix?: string | null
+): string {
   const normalized = normalizePhone(phone);
   if (!normalized || normalized.length < 10 || normalized.length > 15) {
     throw new Error("Telefone do lead inválido para chamada SIP.");
   }
+
+  if (format === "trunk_prefix") {
+    const nationalNumber =
+      normalized.startsWith("55") && (normalized.length === 12 || normalized.length === 13)
+        ? normalized.slice(2)
+        : normalized;
+    const prefix = normalizeTrunkPrefix(trunkPrefix);
+    return `${prefix}${nationalNumber}`;
+  }
+
   return `+${normalized}`;
 }
 
@@ -104,7 +136,11 @@ export async function startElevenLabsSipOutboundCall(
     throw new Error("Phone Number ID (SIP Trunk) da ElevenLabs não configurado em Settings.");
   }
 
-  const toNumber = formatE164Phone(lead.phone);
+  const toNumber = formatOutboundSipPhone(
+    lead.phone,
+    settings.elevenLabsPhoneFormat,
+    settings.elevenLabsPhoneTrunkPrefix
+  );
   const voicePrompt = settings.voiceAiPrompt.trim();
   const firstMessage = settings.voiceFirstMessage.trim();
 

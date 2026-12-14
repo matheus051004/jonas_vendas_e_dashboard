@@ -71,6 +71,8 @@ interface Settings {
   elevenLabsResourcePrefix: string;
   elevenLabsLlmModel: string;
   elevenLabsTtsModelId: string;
+  elevenLabsPhoneFormat: "e164" | "trunk_prefix";
+  elevenLabsPhoneTrunkPrefix: string;
   agentWebhookUrl: string;
   outboundWebhookUrl: string;
   contractWebhookUrl: string;
@@ -145,6 +147,8 @@ const ELEVENLABS_FIELDS: (keyof Settings)[] = [
   "elevenLabsResourcePrefix",
   "elevenLabsLlmModel",
   "elevenLabsTtsModelId",
+  "elevenLabsPhoneFormat",
+  "elevenLabsPhoneTrunkPrefix",
 ];
 
 const FOLLOWUP_FIELDS: (keyof Settings)[] = [
@@ -454,6 +458,9 @@ export default function ConfiguracoesPage() {
           elevenLabsResourcePrefix: data.elevenLabsResourcePrefix || "painel_vendas",
           elevenLabsLlmModel: data.elevenLabsLlmModel ?? "",
           elevenLabsTtsModelId: data.elevenLabsTtsModelId ?? "",
+          elevenLabsPhoneFormat:
+            data.elevenLabsPhoneFormat === "trunk_prefix" ? "trunk_prefix" : "e164",
+          elevenLabsPhoneTrunkPrefix: data.elevenLabsPhoneTrunkPrefix ?? "99999",
           agentWebhookUrl: data.agentWebhookUrl ?? "",
           outboundWebhookUrl: data.outboundWebhookUrl ?? "",
           contractWebhookUrl: data.contractWebhookUrl ?? "",
@@ -606,6 +613,9 @@ export default function ConfiguracoesPage() {
               elevenLabsResourcePrefix: saved.elevenLabsResourcePrefix ?? prev.elevenLabsResourcePrefix,
               elevenLabsLlmModel: saved.elevenLabsLlmModel ?? prev.elevenLabsLlmModel,
               elevenLabsTtsModelId: saved.elevenLabsTtsModelId ?? prev.elevenLabsTtsModelId,
+              elevenLabsPhoneFormat: saved.elevenLabsPhoneFormat ?? prev.elevenLabsPhoneFormat,
+              elevenLabsPhoneTrunkPrefix:
+                saved.elevenLabsPhoneTrunkPrefix ?? prev.elevenLabsPhoneTrunkPrefix,
             }
           : prev
       );
@@ -1328,6 +1338,8 @@ export default function ConfiguracoesPage() {
                 elevenLabsResourcePrefix: form.elevenLabsResourcePrefix,
                 elevenLabsLlmModel: form.elevenLabsLlmModel,
                 elevenLabsTtsModelId: form.elevenLabsTtsModelId,
+                elevenLabsPhoneFormat: form.elevenLabsPhoneFormat,
+                elevenLabsPhoneTrunkPrefix: form.elevenLabsPhoneTrunkPrefix,
               }}
               fieldErrors={fieldErrors}
               onFieldChange={handleElevenLabsFieldChange}

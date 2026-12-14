@@ -106,15 +106,32 @@ export const SettingsWebhooksSchema = z.object({
   outboundWebhookSecret: z.string().nullable(),
 });
 
-export const SettingsElevenLabsSchema = z.object({
-  elevenLabsApiKey: z.string(),
-  elevenLabsAgentId: z.string(),
-  elevenLabsPhoneNumberId: z.string(),
-  elevenLabsWebhookSecret: z.string(),
-  elevenLabsResourcePrefix: z.string().max(40, "Máximo 40 caracteres").optional(),
-  elevenLabsLlmModel: z.string().max(120, "Máximo 120 caracteres").optional(),
-  elevenLabsTtsModelId: z.string().max(120, "Máximo 120 caracteres").optional(),
-});
+export const SettingsElevenLabsSchema = z
+  .object({
+    elevenLabsApiKey: z.string(),
+    elevenLabsAgentId: z.string(),
+    elevenLabsPhoneNumberId: z.string(),
+    elevenLabsWebhookSecret: z.string(),
+    elevenLabsResourcePrefix: z.string().max(40, "Máximo 40 caracteres").optional(),
+    elevenLabsLlmModel: z.string().max(120, "Máximo 120 caracteres").optional(),
+    elevenLabsTtsModelId: z.string().max(120, "Máximo 120 caracteres").optional(),
+    elevenLabsPhoneFormat: z.enum(["e164", "trunk_prefix"]).default("e164"),
+    elevenLabsPhoneTrunkPrefix: z
+      .string()
+      .trim()
+      .regex(/^\d*$/, "Use apenas dígitos no prefixo do tronco")
+      .max(15, "Máximo 15 dígitos")
+      .default("99999"),
+  })
+  .superRefine((data, ctx) => {
+    if (data.elevenLabsPhoneFormat === "trunk_prefix" && !data.elevenLabsPhoneTrunkPrefix) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["elevenLabsPhoneTrunkPrefix"],
+        message: "Informe o prefixo do tronco (ex.: 99999)",
+      });
+    }
+  });
 
 export const SettingsPromptSchema = z.object({
   aiPrompt: z.string(),

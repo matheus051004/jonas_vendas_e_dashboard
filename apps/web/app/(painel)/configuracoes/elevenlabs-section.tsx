@@ -11,10 +11,13 @@ import {
   FormControl,
   FormControlLabel,
   FormHelperText,
+  FormLabel,
   IconButton,
   InputAdornment,
   InputLabel,
   MenuItem,
+  Radio,
+  RadioGroup,
   Select,
   Stack,
   TextField,
@@ -37,6 +40,8 @@ export interface ElevenLabsFormFields {
   elevenLabsResourcePrefix: string;
   elevenLabsLlmModel: string;
   elevenLabsTtsModelId: string;
+  elevenLabsPhoneFormat: "e164" | "trunk_prefix";
+  elevenLabsPhoneTrunkPrefix: string;
 }
 
 interface PhoneNumberItem {
@@ -981,6 +986,93 @@ export function ElevenLabsSection({
           ),
         }}
       />
+
+      <Divider />
+
+      <Box
+        sx={{
+          p: 2,
+          borderRadius: 1.5,
+          border: 1,
+          borderColor: "divider",
+          bgcolor: "grey.50",
+        }}
+      >
+        <Stack spacing={2}>
+          <FormControl component="fieldset" error={!!fieldErrors.elevenLabsPhoneFormat}>
+            <FormLabel component="legend" sx={{ fontSize: 14, fontWeight: 600, mb: 0.5 }}>
+              Formatação do número enviado para discagem (to_number)
+            </FormLabel>
+            <RadioGroup
+              value={form.elevenLabsPhoneFormat}
+              onChange={(e) => {
+                const nextFormat =
+                  e.target.value === "trunk_prefix" ? "trunk_prefix" : "e164";
+                onFieldChange({
+                  elevenLabsPhoneFormat: nextFormat,
+                  ...(nextFormat === "trunk_prefix" && !form.elevenLabsPhoneTrunkPrefix.trim()
+                    ? { elevenLabsPhoneTrunkPrefix: "99999" }
+                    : {}),
+                });
+              }}
+            >
+              <FormControlLabel
+                value="e164"
+                control={<Radio size="small" />}
+                label={
+                  <Box>
+                    <Typography variant="body2" fontWeight={600}>
+                      Padrão E.164 com DDI (atual)
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Envia com <code>+</code> e DDI <code>55</code> (ex.: <code>+5562983420314</code>).
+                    </Typography>
+                  </Box>
+                }
+              />
+              <FormControlLabel
+                value="trunk_prefix"
+                control={<Radio size="small" />}
+                label={
+                  <Box>
+                    <Typography variant="body2" fontWeight={600}>
+                      Tronco com prefixo e sem DDI
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Remove o <code>+55</code> e adiciona o prefixo antes do DDD + número (ex.:{" "}
+                      <code>{(form.elevenLabsPhoneTrunkPrefix.trim() || "99999")}62983420314</code>).
+                    </Typography>
+                  </Box>
+                }
+              />
+            </RadioGroup>
+            {fieldErrors.elevenLabsPhoneFormat && (
+              <FormHelperText>{fieldErrors.elevenLabsPhoneFormat}</FormHelperText>
+            )}
+          </FormControl>
+
+          {form.elevenLabsPhoneFormat === "trunk_prefix" && (
+            <TextField
+              label="Prefixo do tronco"
+              size="small"
+              value={form.elevenLabsPhoneTrunkPrefix}
+              error={!!fieldErrors.elevenLabsPhoneTrunkPrefix}
+              placeholder="99999"
+              inputProps={{ maxLength: 15, inputMode: "numeric" }}
+              onChange={(e) =>
+                onFieldChange({
+                  elevenLabsPhoneTrunkPrefix: e.target.value.replace(/\D/g, "").slice(0, 15),
+                })
+              }
+              helperText={
+                fieldErrors.elevenLabsPhoneTrunkPrefix ??
+                `Padrão: 99999. Exemplo enviado na chamada: ${(form.elevenLabsPhoneTrunkPrefix.trim() || "99999")}62983420314`
+              }
+              sx={{ maxWidth: 360, bgcolor: "background.paper" }}
+            />
+          )}
+        </Stack>
+      </Box>
 
       <Stack direction="row" justifyContent="flex-end">
         <Button variant="contained" onClick={() => void onSaveManual()}>

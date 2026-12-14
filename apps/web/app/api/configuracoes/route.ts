@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import {
+  DEFAULT_ELEVENLABS_TRUNK_PREFIX,
+  ELEVENLABS_PHONE_FORMATS,
   MASKED_SECRET_SENTINEL,
   getSettings,
   normalizeElevenLabsPrefix,
@@ -41,6 +43,13 @@ const SettingsUpdateSchema = z.object({
   elevenLabsResourcePrefix: z.string().max(40).optional(),
   elevenLabsLlmModel: z.string().max(120).optional(),
   elevenLabsTtsModelId: z.string().max(120).optional(),
+  elevenLabsPhoneFormat: z.enum(ELEVENLABS_PHONE_FORMATS).optional(),
+  elevenLabsPhoneTrunkPrefix: z
+    .string()
+    .trim()
+    .regex(/^\d*$/, "Use apenas dígitos no prefixo do tronco")
+    .max(15, "Máximo 15 dígitos")
+    .optional(),
   agentWebhookUrl: emptyOrUrl.optional(),
   outboundWebhookUrl: emptyOrUrl.optional(),
   contractWebhookUrl: emptyOrUrl.optional(),
@@ -60,6 +69,18 @@ const SettingsUpdateSchema = z.object({
   hubsoftGruposServicoIds: z.array(z.number().int()).optional(),
   hubsoftServicoStatusId: z.number().int().positive().optional(),
   hubsoftCarne: z.boolean().optional(),
+}).superRefine((data, ctx) => {
+  if (
+    data.elevenLabsPhoneFormat === "trunk_prefix" &&
+    data.elevenLabsPhoneTrunkPrefix !== undefined &&
+    !data.elevenLabsPhoneTrunkPrefix
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["elevenLabsPhoneTrunkPrefix"],
+      message: "Informe o prefixo do tronco (ex.: 99999)",
+    });
+  }
 });
 
 export async function GET() {
@@ -95,6 +116,18 @@ export async function PATCH(req: NextRequest) {
     updateData.elevenLabsResourcePrefix = normalizeElevenLabsPrefix(
       updateData.elevenLabsResourcePrefix
     );
+  }
+  if (typeof updateData.elevenLabsPhoneTrunkPrefix === "string") {
+    const trimmedTrunkPrefix = updateData.elevenLabsPhoneTrunkPrefix.trim();
+    if (!trimmedTrunkPrefix) {
+      if (updateData.elevenLabsPhoneFormat === "e164") {
+        updateData.elevenLabsPhoneTrunkPrefix = DEFAULT_ELEVENLABS_TRUNK_PREFIX;
+      } else {
+        delete updateData.elevenLabsPhoneTrunkPrefix;
+      }
+    } else {
+      updateData.elevenLabsPhoneTrunkPrefix = trimmedTrunkPrefix;
+    }
   }
 
   const settings = await updateSettings(updateData);
