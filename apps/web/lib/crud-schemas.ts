@@ -123,6 +123,12 @@ export const SettingsElevenLabsSchema = z
       .max(15, "Máximo 15 dígitos")
       .default("99999"),
     elevenLabsPhoneAlwaysAddNine: z.boolean().default(false),
+    prospectingConcurrency: z.coerce
+      .number({ invalid_type_error: "Informe um número válido" })
+      .int("Informe um número inteiro")
+      .min(1, "Mínimo de 1 ligação em paralelo")
+      .max(50, "Máximo de 50 ligações em paralelo")
+      .default(1),
   })
   .superRefine((data, ctx) => {
     if (data.elevenLabsPhoneFormat === "trunk_prefix" && !data.elevenLabsPhoneTrunkPrefix) {

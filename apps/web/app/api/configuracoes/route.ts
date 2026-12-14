@@ -4,8 +4,11 @@ import {
   DEFAULT_ELEVENLABS_TRUNK_PREFIX,
   ELEVENLABS_PHONE_FORMATS,
   MASKED_SECRET_SENTINEL,
+  MAX_PROSPECTING_CONCURRENCY,
+  MIN_PROSPECTING_CONCURRENCY,
   getSettings,
   normalizeElevenLabsPrefix,
+  publishProspectingConcurrencyUpdate,
   updateSettings,
 } from "@jonas/shared";
 import { sanitizeSettingsForResponse } from "@/lib/settings-sanitizer";
@@ -51,6 +54,12 @@ const SettingsUpdateSchema = z.object({
     .max(15, "Máximo 15 dígitos")
     .optional(),
   elevenLabsPhoneAlwaysAddNine: z.boolean().optional(),
+  prospectingConcurrency: z
+    .number()
+    .int("Informe um número inteiro")
+    .min(MIN_PROSPECTING_CONCURRENCY, `Mínimo ${MIN_PROSPECTING_CONCURRENCY}`)
+    .max(MAX_PROSPECTING_CONCURRENCY, `Máximo ${MAX_PROSPECTING_CONCURRENCY}`)
+    .optional(),
   agentWebhookUrl: emptyOrUrl.optional(),
   outboundWebhookUrl: emptyOrUrl.optional(),
   contractWebhookUrl: emptyOrUrl.optional(),
@@ -132,5 +141,8 @@ export async function PATCH(req: NextRequest) {
   }
 
   const settings = await updateSettings(updateData);
+  if (updateData.prospectingConcurrency !== undefined) {
+    await publishProspectingConcurrencyUpdate(settings.prospectingConcurrency);
+  }
   return NextResponse.json(sanitizeSettingsForResponse(settings));
 }

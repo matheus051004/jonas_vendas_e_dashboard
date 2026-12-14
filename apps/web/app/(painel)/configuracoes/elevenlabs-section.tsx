@@ -44,6 +44,7 @@ export interface ElevenLabsFormFields {
   elevenLabsPhoneFormat: "e164" | "trunk_prefix";
   elevenLabsPhoneTrunkPrefix: string;
   elevenLabsPhoneAlwaysAddNine: boolean;
+  prospectingConcurrency: number;
 }
 
 interface PhoneNumberItem {
@@ -242,6 +243,9 @@ export function ElevenLabsSection({
   const [publicBaseUrl, setPublicBaseUrl] = React.useState("");
   const [selectedVoiceId, setSelectedVoiceId] = React.useState("");
   const [recreateWebhook, setRecreateWebhook] = React.useState(false);
+  const [concurrencyInput, setConcurrencyInput] = React.useState(
+    String(form.prospectingConcurrency ?? 1)
+  );
 
   const [loadingResources, setLoadingResources] = React.useState(false);
   const [resourcesError, setResourcesError] = React.useState<string | null>(null);
@@ -259,6 +263,10 @@ export function ElevenLabsSection({
       setPublicBaseUrl(window.location.origin);
     }
   }, []);
+
+  React.useEffect(() => {
+    setConcurrencyInput(String(form.prospectingConcurrency ?? 1));
+  }, [form.prospectingConcurrency]);
 
   const loadAccountResources = React.useCallback(
     async (
@@ -1109,6 +1117,48 @@ export function ElevenLabsSection({
               .
             </Typography>
           </Box>
+        </Stack>
+      </Box>
+
+      <Box
+        sx={{
+          p: 2,
+          borderRadius: 1.5,
+          border: 1,
+          borderColor: "divider",
+          bgcolor: "grey.50",
+        }}
+      >
+        <Stack spacing={1.5}>
+          <Typography variant="subtitle2" fontWeight={600}>
+            Simultaneidade das chamadas (Prospecção)
+          </Typography>
+          <TextField
+            label="Ligações em paralelo (concorrência)"
+            size="small"
+            value={concurrencyInput}
+            error={!!fieldErrors.prospectingConcurrency}
+            placeholder="1"
+            inputProps={{ maxLength: 2, inputMode: "numeric" }}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, "");
+              setConcurrencyInput(digits);
+              if (digits !== "") {
+                onFieldChange({ prospectingConcurrency: Number.parseInt(digits, 10) });
+              }
+            }}
+            onBlur={() => {
+              const parsed = Number.parseInt(concurrencyInput, 10);
+              const safe = Number.isNaN(parsed) ? 1 : Math.min(50, Math.max(1, parsed));
+              setConcurrencyInput(String(safe));
+              onFieldChange({ prospectingConcurrency: safe });
+            }}
+            helperText={
+              fieldErrors.prospectingConcurrency ??
+              "Quantidade máxima de ligações simultâneas na fila de prospecção (1 a 50). Padrão: 1 (uma por vez). Respeite o limite de chamadas simultâneas da sua conta ElevenLabs e tronco SIP."
+            }
+            sx={{ maxWidth: 420, bgcolor: "background.paper" }}
+          />
         </Stack>
       </Box>
 

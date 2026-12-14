@@ -5,7 +5,7 @@ import {
   createRedisClient,
   redisConnection,
 } from "./queue";
-import { updateSettings, getSettings } from "./settings";
+import { updateSettings, getSettings, invalidateSettingsCache } from "./settings";
 import { sendProspectingTextWebhook } from "./webhooks";
 import { addSystemLog } from "./logger";
 import { saveMessage } from "./messages";
@@ -399,6 +399,32 @@ export async function listProspectLeads(params: ListProspectLeadsParams = {}) {
   };
 }
 
+export const DEFAULT_PROSPECTING_CONCURRENCY = 1;
+export const MIN_PROSPECTING_CONCURRENCY = 1;
+export const MAX_PROSPECTING_CONCURRENCY = 50;
+export const PROSPECTING_CONFIG_CHANNEL = "prospect:config-updated";
+
+export function normalizeProspectingConcurrency(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_PROSPECTING_CONCURRENCY;
+  return Math.min(
+    MAX_PROSPECTING_CONCURRENCY,
+    Math.max(MIN_PROSPECTING_CONCURRENCY, Math.trunc(num))
+  );
+}
+
+export async function publishProspectingConcurrencyUpdate(concurrency: number): Promise<void> {
+  const normalized = normalizeProspectingConcurrency(concurrency);
+  try {
+    await redisConnection.publish(
+      PROSPECTING_CONFIG_CHANNEL,
+      JSON.stringify({ concurrency: normalized })
+    );
+  } catch (err) {
+    console.error("[prospecting] Falha ao publicar atualização de concorrência:", err);
+  }
+}
+
 export async function getProspectMetrics() {
   const [
     total,
@@ -429,6 +455,7 @@ export async function getProspectMetrics() {
     textSent,
     error,
     isProspectingActive: settings.isProspectingActive,
+    prospectingConcurrency: normalizeProspectingConcurrency(settings.prospectingConcurrency),
   };
 }
 
@@ -572,8 +599,12 @@ export async function startProspecting(
     return { queuedCount: 0, alreadyQueuedCount: 0 };
   }
 
-  // Ativa a flag ANTES de enfileirar para evitar que o worker pegue o 1º job e aborte por ler false
-  await updateSettings({ isProspectingActive: true });
+  // Publica concorrência atual e pausa brevemente a fila enquanto enfileira e ativa a flag,
+  // evitando tanto o worker pegar job com isProspectingActive=false quanto corrida com deactivateProspectingIfIdle.
+  const currentSettings = await getSettings({ bypassCache: true });
+  const concurrency = normalizeProspectingConcurrency(currentSettings.prospectingConcurrency);
+  await publishProspectingConcurrencyUpdate(concurrency);
+  await prospectingQueue.pause();
 
   if (newLeads.length > 0) {
     await prospectingQueue.addBulk(
@@ -589,15 +620,21 @@ export async function startProspecting(
     );
   }
 
+  await updateSettings({ isProspectingActive: true });
   await prospectingQueue.resume();
 
   await addSystemLog({
     level: "info",
     source: "prospecting",
-    message: `Prospecção iniciada. ${newLeads.length} lead(s) enfileirado(s)${
+    message: `Prospecção iniciada (${concurrency} em paralelo). ${newLeads.length} lead(s) enfileirado(s)${
       alreadyQueuedCount > 0 ? ` (${alreadyQueuedCount} já na fila)` : ""
     }.`,
-    details: { count: newLeads.length, alreadyQueuedCount, specificSelection: isSpecificSelection },
+    details: {
+      count: newLeads.length,
+      alreadyQueuedCount,
+      specificSelection: isSpecificSelection,
+      concurrency,
+    },
   });
 
   return { queuedCount: newLeads.length, alreadyQueuedCount };
@@ -606,8 +643,23 @@ export async function startProspecting(
 /**
  * Pausa a campanha de prospecção, pausa a fila BullMQ e limpa jobs aguardando (sem interromper chamada em andamento).
  */
-export async function pauseProspecting(reason?: string): Promise<void> {
-  await updateSettings({ isProspectingActive: false });
+export async function pauseProspecting(
+  reason?: string,
+  options?: { onlyIfActive?: boolean }
+): Promise<void> {
+  if (options?.onlyIfActive) {
+    const res = await prisma.settings.updateMany({
+      where: { id: "default", isProspectingActive: true },
+      data: { isProspectingActive: false },
+    });
+    invalidateSettingsCache();
+    if (res.count === 0) {
+      return;
+    }
+  } else {
+    await updateSettings({ isProspectingActive: false });
+  }
+
   await prospectingQueue.pause();
   await prospectingQueue.drain(true);
 
@@ -619,17 +671,27 @@ export async function pauseProspecting(reason?: string): Promise<void> {
 }
 
 /**
- * Desativa automaticamente `isProspectingActive` quando não restam jobs aguardando na fila.
+ * Desativa automaticamente `isProspectingActive` quando não restam jobs ativos ou aguardando na fila.
  */
 export async function deactivateProspectingIfIdle(): Promise<boolean> {
-  const counts = await prospectingQueue.getJobCounts("waiting", "paused", "delayed");
-  const remaining = (counts.waiting ?? 0) + (counts.paused ?? 0) + (counts.delayed ?? 0);
+  const counts = await prospectingQueue.getJobCounts("active", "waiting", "paused", "delayed");
+  const remaining =
+    (counts.active ?? 0) +
+    (counts.waiting ?? 0) +
+    (counts.paused ?? 0) +
+    (counts.delayed ?? 0);
   if (remaining > 0) return false;
 
   const settings = await getSettings({ bypassCache: true });
   if (!settings.isProspectingActive) return false;
 
-  await updateSettings({ isProspectingActive: false });
+  const res = await prisma.settings.updateMany({
+    where: { id: "default", isProspectingActive: true },
+    data: { isProspectingActive: false },
+  });
+  invalidateSettingsCache();
+  if (res.count === 0) return false;
+
   await addSystemLog({
     level: "info",
     source: "prospecting",

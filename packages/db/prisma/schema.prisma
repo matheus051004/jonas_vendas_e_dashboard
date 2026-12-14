@@ -321,7 +321,8 @@ model Settings {
   elevenLabsPhoneTrunkPrefix   String  @default("99999")
   elevenLabsPhoneAlwaysAddNine Boolean @default(false)
   prospectingTextWebhookUrl    String  @default("")
-  isProspectingActive        Boolean @default(false)
+  prospectingConcurrency       Int     @default(1)
+  isProspectingActive          Boolean @default(false)
 }
 
 model ProspectLead {

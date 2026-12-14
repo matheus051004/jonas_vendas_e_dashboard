@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   Alert,
   Box,
@@ -88,6 +89,7 @@ interface Metrics {
   textSent: number;
   error: number;
   isProspectingActive: boolean;
+  prospectingConcurrency: number;
 }
 
 const STATUS_CONFIG: Record<
@@ -193,6 +195,7 @@ export default function ProspeccaoPage() {
     textSent: 0,
     error: 0,
     isProspectingActive: false,
+    prospectingConcurrency: 1,
   });
 
   const [paginationModel, setPaginationModel] = React.useState({
@@ -777,6 +780,24 @@ export default function ProspeccaoPage() {
           <Typography variant="body1" color="text.secondary">
             Disparo automático de chamadas de voz e mensagens de texto a partir de planilhas de leads.
           </Typography>
+          <Box mt={1}>
+            <Tooltip title="Alterar quantidade de ligações em paralelo nas Configurações">
+              <Chip
+                component={Link}
+                href="/configuracoes?tab=3"
+                clickable
+                size="small"
+                variant="outlined"
+                color="primary"
+                icon={<PhoneInTalkIcon />}
+                label={
+                  metrics.prospectingConcurrency > 1
+                    ? `${metrics.prospectingConcurrency} ligações em paralelo`
+                    : "1 ligação por vez (sequencial)"
+                }
+              />
+            </Tooltip>
+          </Box>
         </Box>
 
         <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>

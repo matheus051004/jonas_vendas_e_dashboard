@@ -74,6 +74,7 @@ interface Settings {
   elevenLabsPhoneFormat: "e164" | "trunk_prefix";
   elevenLabsPhoneTrunkPrefix: string;
   elevenLabsPhoneAlwaysAddNine: boolean;
+  prospectingConcurrency: number;
   agentWebhookUrl: string;
   outboundWebhookUrl: string;
   contractWebhookUrl: string;
@@ -151,6 +152,7 @@ const ELEVENLABS_FIELDS: (keyof Settings)[] = [
   "elevenLabsPhoneFormat",
   "elevenLabsPhoneTrunkPrefix",
   "elevenLabsPhoneAlwaysAddNine",
+  "prospectingConcurrency",
 ];
 
 const FOLLOWUP_FIELDS: (keyof Settings)[] = [
@@ -438,6 +440,17 @@ export default function ConfiguracoesPage() {
   const logoInputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (tabParam !== null) {
+      const parsed = Number.parseInt(tabParam, 10);
+      if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 4) {
+        setActiveTab(parsed);
+      }
+    }
+  }, []);
+
+  React.useEffect(() => {
     fetch("/api/configuracoes")
       .then((r) => r.json())
       .then((data: Settings) => {
@@ -464,6 +477,10 @@ export default function ConfiguracoesPage() {
             data.elevenLabsPhoneFormat === "trunk_prefix" ? "trunk_prefix" : "e164",
           elevenLabsPhoneTrunkPrefix: data.elevenLabsPhoneTrunkPrefix ?? "99999",
           elevenLabsPhoneAlwaysAddNine: Boolean(data.elevenLabsPhoneAlwaysAddNine),
+          prospectingConcurrency:
+            typeof data.prospectingConcurrency === "number" && data.prospectingConcurrency >= 1
+              ? data.prospectingConcurrency
+              : 1,
           agentWebhookUrl: data.agentWebhookUrl ?? "",
           outboundWebhookUrl: data.outboundWebhookUrl ?? "",
           contractWebhookUrl: data.contractWebhookUrl ?? "",
@@ -621,6 +638,8 @@ export default function ConfiguracoesPage() {
                 saved.elevenLabsPhoneTrunkPrefix ?? prev.elevenLabsPhoneTrunkPrefix,
               elevenLabsPhoneAlwaysAddNine:
                 saved.elevenLabsPhoneAlwaysAddNine ?? prev.elevenLabsPhoneAlwaysAddNine,
+              prospectingConcurrency:
+                saved.prospectingConcurrency ?? prev.prospectingConcurrency,
             }
           : prev
       );
@@ -1346,6 +1365,7 @@ export default function ConfiguracoesPage() {
                 elevenLabsPhoneFormat: form.elevenLabsPhoneFormat,
                 elevenLabsPhoneTrunkPrefix: form.elevenLabsPhoneTrunkPrefix,
                 elevenLabsPhoneAlwaysAddNine: form.elevenLabsPhoneAlwaysAddNine,
+                prospectingConcurrency: form.prospectingConcurrency,
               }}
               fieldErrors={fieldErrors}
               onFieldChange={handleElevenLabsFieldChange}

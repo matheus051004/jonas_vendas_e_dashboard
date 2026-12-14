@@ -3,6 +3,7 @@ import { prisma, SaleStage, ProspectStatus } from "@jonas/db";
 import {
   QUEUE_NAMES,
   redisConnection,
+  createRedisClient,
   scheduleFollowUp,
   cancelFollowUp,
   upsertClientByPhone,
@@ -12,6 +13,7 @@ import {
   sendAgentWebhook,
   serializeClientForAgent,
   getSettings,
+  invalidateSettingsCache,
   isWithinFollowUpWindow,
   addSystemLog,
   ensureClientForProspect,
@@ -23,6 +25,9 @@ import {
   ensureHubsoftTokenScheduler,
   renewHubsoftTokenIfDue,
   DEFAULT_FOLLOW_UP_INTERVALS,
+  DEFAULT_PROSPECTING_CONCURRENCY,
+  PROSPECTING_CONFIG_CHANNEL,
+  normalizeProspectingConcurrency,
   type IncomingMessageJob,
   type FollowUpJob,
   type ProspectingCallJob,
@@ -228,60 +233,46 @@ const prospectingWorker = new Worker<ProspectingCallJob>(
   QUEUE_NAMES.prospecting,
   async (job) => {
     const { leadId } = job.data;
-    try {
-      const settings = await getSettings({ bypassCache: true });
-      if (!settings.isProspectingActive) {
-        console.log(`[prospecting] Campanha pausada. Job ${job.id} para lead ${leadId} abortado.`);
-        return;
-      }
+    const settings = await getSettings({ bypassCache: true });
+    const configuredConcurrency = normalizeProspectingConcurrency(settings.prospectingConcurrency);
+    if (prospectingWorker.concurrency !== configuredConcurrency) {
+      prospectingWorker.concurrency = configuredConcurrency;
+      console.log(
+        `[prospecting] Concorrência sincronizada para ${configuredConcurrency} chamada(s) em paralelo.`
+      );
+    }
 
-      if (!isWithinFollowUpWindow(new Date(), settings.followUpStartTime, settings.followUpEndTime)) {
-        const start = settings.followUpStartTime ?? "08:00";
-        const end = settings.followUpEndTime ?? "20:00";
-        console.log(
-          `[prospecting] Fora do horário permitido (${start} às ${end} SP). Pausando campanha automaticamente.`
-        );
-        await pauseProspecting(
-          `Prospecção pausada automaticamente: fora do horário permitido (${start} às ${end} SP).`
-        );
-        return;
-      }
+    if (!settings.isProspectingActive) {
+      console.log(`[prospecting] Campanha pausada. Job ${job.id} para lead ${leadId} abortado.`);
+      return;
+    }
 
-      const lead = await prisma.prospectLead.findUnique({ where: { id: leadId } });
-      if (!lead) return;
-      if (
-        lead.status === ProspectStatus.ATENDEU ||
-        lead.status === ProspectStatus.TEXTO_ENVIADO ||
-        lead.status === ProspectStatus.EM_CHAMADA
-      ) {
-        return;
-      }
+    if (!isWithinFollowUpWindow(new Date(), settings.followUpStartTime, settings.followUpEndTime)) {
+      const start = settings.followUpStartTime ?? "08:00";
+      const end = settings.followUpEndTime ?? "20:00";
+      console.log(
+        `[prospecting] Fora do horário permitido (${start} às ${end} SP). Pausando campanha automaticamente.`
+      );
+      await pauseProspecting(
+        `Prospecção pausada automaticamente: fora do horário permitido (${start} às ${end} SP).`,
+        { onlyIfActive: true }
+      );
+      return;
+    }
 
-      const client = await ensureClientForProspect(lead);
-      if (client.stage === SaleStage.FECHOU_VENDA) {
-        await prisma.prospectLead.updateMany({
-          where: {
-            id: lead.id,
-            status: {
-              notIn: [ProspectStatus.ATENDEU, ProspectStatus.TEXTO_ENVIADO, ProspectStatus.EM_CHAMADA],
-            },
-          },
-          data: {
-            status: ProspectStatus.ERRO,
-            notes: "Ignorado: cliente já está em FECHOU_VENDA no CRM.",
-          },
-        });
-        await addSystemLog({
-          level: "warn",
-          source: "prospecting",
-          message: `Lead ${lead.phone} (${lead.name}) ignorado na prospecção: cliente já está em FECHOU_VENDA.`,
-          phone: lead.phone,
-        });
-        return;
-      }
+    const lead = await prisma.prospectLead.findUnique({ where: { id: leadId } });
+    if (!lead) return;
+    if (
+      lead.status === ProspectStatus.ATENDEU ||
+      lead.status === ProspectStatus.TEXTO_ENVIADO ||
+      lead.status === ProspectStatus.EM_CHAMADA
+    ) {
+      return;
+    }
 
-      // Reivindica atomicamente o lead para EM_CHAMADA evitando ligações duplicadas concorrentes
-      const claimed = await prisma.prospectLead.updateMany({
+    const client = await ensureClientForProspect(lead);
+    if (client.stage === SaleStage.FECHOU_VENDA) {
+      await prisma.prospectLead.updateMany({
         where: {
           id: lead.id,
           status: {
@@ -289,98 +280,170 @@ const prospectingWorker = new Worker<ProspectingCallJob>(
           },
         },
         data: {
-          status: ProspectStatus.EM_CHAMADA,
-          lastAction: "VOICE",
-          calledAt: new Date(),
-          elevenLabsConversationId: null,
-          elevenLabsSipCallId: null,
-          callDurationSecs: null,
-          callSummary: null,
+          status: ProspectStatus.ERRO,
+          notes: "Ignorado: cliente já está em FECHOU_VENDA no CRM.",
         },
       });
-      if (claimed.count === 0) {
-        return;
-      }
+      await addSystemLog({
+        level: "warn",
+        source: "prospecting",
+        message: `Lead ${lead.phone} (${lead.name}) ignorado na prospecção: cliente já está em FECHOU_VENDA.`,
+        phone: lead.phone,
+      });
+      return;
+    }
+
+    // Reivindica atomicamente o lead para EM_CHAMADA evitando ligações duplicadas concorrentes
+    const claimed = await prisma.prospectLead.updateMany({
+      where: {
+        id: lead.id,
+        status: {
+          notIn: [ProspectStatus.ATENDEU, ProspectStatus.TEXTO_ENVIADO, ProspectStatus.EM_CHAMADA],
+        },
+      },
+      data: {
+        status: ProspectStatus.EM_CHAMADA,
+        lastAction: "VOICE",
+        calledAt: new Date(),
+        elevenLabsConversationId: null,
+        elevenLabsSipCallId: null,
+        callDurationSecs: null,
+        callSummary: null,
+      },
+    });
+    if (claimed.count === 0) {
+      return;
+    }
+
+    try {
+      await addSystemLog({
+        level: "info",
+        source: "prospecting",
+        message: `Iniciando chamada SIP ElevenLabs para ${lead.phone} (${lead.name})`,
+        phone: lead.phone,
+      });
+
+      // Assina Redis Pub/Sub (aguardando SUBSCRIBE) antes de disparar a chamada para evitar race condition
+      const waiter = await prepareCallResultWaiter(lead.id, PROSPECT_CALL_TIMEOUT_MS);
 
       try {
-        await addSystemLog({
-          level: "info",
-          source: "prospecting",
-          message: `Iniciando chamada SIP ElevenLabs para ${lead.phone} (${lead.name})`,
-          phone: lead.phone,
-        });
+        const call = await startElevenLabsSipOutboundCall(lead, client.id);
 
-        // Assina Redis Pub/Sub (aguardando SUBSCRIBE) antes de disparar a chamada para evitar race condition
-        const waiter = await prepareCallResultWaiter(lead.id, PROSPECT_CALL_TIMEOUT_MS);
-
-        try {
-          const call = await startElevenLabsSipOutboundCall(lead, client.id);
-
-          if (call.conversationId || call.sipCallId) {
-            await prisma.prospectLead.updateMany({
-              where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
-              data: {
-                ...(call.conversationId ? { elevenLabsConversationId: call.conversationId } : {}),
-                ...(call.sipCallId ? { elevenLabsSipCallId: call.sipCallId } : {}),
-              },
-            });
-          }
-
-          const result = await waiter.promise;
-
-          if (result.answered) {
-            // Caso o webhook ainda não tenha gravado ATENDEU (ex.: payload mínimo), garante o status
-            await prisma.prospectLead.updateMany({
-              where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
-              data: {
-                status: ProspectStatus.ATENDEU,
-                notes: "Lead atendeu a chamada de voz (ElevenLabs).",
-              },
-            });
-          } else {
-            const reason = result.timeout
-              ? "Timeout aguardando retorno da chamada (15 min)"
-              : result.reason || "Não atendeu / falha na chamada SIP";
-
-            await finalizeUnansweredProspect(
-              lead,
-              client.id,
-              reason,
-              result.conversationId ?? call.conversationId
-            );
-          }
-        } finally {
-          waiter.cancel();
+        if (call.conversationId || call.sipCallId) {
+          await prisma.prospectLead.updateMany({
+            where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
+            data: {
+              ...(call.conversationId ? { elevenLabsConversationId: call.conversationId } : {}),
+              ...(call.sipCallId ? { elevenLabsSipCallId: call.sipCallId } : {}),
+            },
+          });
         }
-      } catch (err) {
-        console.error(`[prospecting] Erro ao processar lead ${lead.phone}:`, err);
-        await prisma.prospectLead.updateMany({
-          where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
-          data: {
-            status: ProspectStatus.ERRO,
-            notes: err instanceof Error ? err.message : String(err),
-          },
-        });
-        await addSystemLog({
-          level: "error",
-          source: "prospecting",
-          message: `Erro na prospecção do lead ${lead.phone}: ${err instanceof Error ? err.message : String(err)}`,
-          phone: lead.phone,
-        });
+
+        const result = await waiter.promise;
+
+        if (result.answered) {
+          // Caso o webhook ainda não tenha gravado ATENDEU (ex.: payload mínimo), garante o status
+          await prisma.prospectLead.updateMany({
+            where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
+            data: {
+              status: ProspectStatus.ATENDEU,
+              notes: "Lead atendeu a chamada de voz (ElevenLabs).",
+            },
+          });
+        } else {
+          const reason = result.timeout
+            ? "Timeout aguardando retorno da chamada (15 min)"
+            : result.reason || "Não atendeu / falha na chamada SIP";
+
+          await finalizeUnansweredProspect(
+            lead,
+            client.id,
+            reason,
+            result.conversationId ?? call.conversationId
+          );
+        }
+      } finally {
+        waiter.cancel();
       }
-    } finally {
-      await deactivateProspectingIfIdle().catch((err) => {
-        console.error("[prospecting] Falha ao verificar encerramento automático da campanha:", err);
+    } catch (err) {
+      console.error(`[prospecting] Erro ao processar lead ${lead.phone}:`, err);
+      await prisma.prospectLead.updateMany({
+        where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
+        data: {
+          status: ProspectStatus.ERRO,
+          notes: err instanceof Error ? err.message : String(err),
+        },
+      });
+      await addSystemLog({
+        level: "error",
+        source: "prospecting",
+        message: `Erro na prospecção do lead ${lead.phone}: ${err instanceof Error ? err.message : String(err)}`,
+        phone: lead.phone,
       });
     }
   },
   {
     connection: redisConnection,
-    concurrency: 1, // Exclusividade: apenas 1 chamada de voz por vez
+    concurrency: DEFAULT_PROSPECTING_CONCURRENCY, // Atualizado dinamicamente via Settings + Redis Pub/Sub
     lockDuration: 300_000, // 5 min (BullMQ renova automaticamente enquanto a promise estiver ativa)
     stalledInterval: 300_000,
+    autorun: false,
   }
 );
+
+function checkProspectingIdle() {
+  void deactivateProspectingIfIdle().catch((err) => {
+    console.error("[prospecting] Falha ao verificar encerramento automático da campanha:", err);
+  });
+}
+
+prospectingWorker.on("completed", checkProspectingIdle);
+prospectingWorker.on("failed", checkProspectingIdle);
+
+function subscribeProspectingConfigUpdates() {
+  const subscriber = createRedisClient();
+  subscriber.on("error", (err) => {
+    console.error("[prospecting] Erro no subscriber de configuração:", err);
+  });
+  subscriber.on("message", (_channel, message) => {
+    try {
+      const parsed = JSON.parse(message) as { concurrency?: unknown } | null;
+      if (parsed && parsed.concurrency !== undefined) {
+        const nextConcurrency = normalizeProspectingConcurrency(parsed.concurrency);
+        if (prospectingWorker.concurrency !== nextConcurrency) {
+          prospectingWorker.concurrency = nextConcurrency;
+          console.log(
+            `[prospecting] Concorrência atualizada em tempo real para ${nextConcurrency} chamada(s) em paralelo.`
+          );
+        }
+      }
+      invalidateSettingsCache();
+    } catch (err) {
+      console.error("[prospecting] Falha ao processar atualização de configuração:", err);
+    }
+  });
+  void subscriber.subscribe(PROSPECTING_CONFIG_CHANNEL).catch((err) => {
+    console.error("[prospecting] Falha ao assinar canal de configuração:", err);
+  });
+}
+
+async function startProspectingWorker() {
+  try {
+    const settings = await getSettings({ bypassCache: true });
+    prospectingWorker.concurrency = normalizeProspectingConcurrency(
+      settings.prospectingConcurrency
+    );
+  } catch (err) {
+    console.error("[prospecting] Falha ao carregar concorrência inicial; usando padrão 1:", err);
+  }
+  subscribeProspectingConfigUpdates();
+  console.log(`[prospecting] Worker iniciado com concorrência=${prospectingWorker.concurrency}.`);
+  void prospectingWorker.run().catch((err) => {
+    console.error("[prospecting] Erro fatal no loop do worker:", err);
+  });
+}
+
+void startProspectingWorker();
 
 const hubsoftAuthWorker = new Worker<Record<string, never>>(
   QUEUE_NAMES.hubsoftAuth,
