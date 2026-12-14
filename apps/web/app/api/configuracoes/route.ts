@@ -50,6 +50,7 @@ const SettingsUpdateSchema = z.object({
     .regex(/^\d*$/, "Use apenas dígitos no prefixo do tronco")
     .max(15, "Máximo 15 dígitos")
     .optional(),
+  elevenLabsPhoneAlwaysAddNine: z.boolean().optional(),
   agentWebhookUrl: emptyOrUrl.optional(),
   outboundWebhookUrl: emptyOrUrl.optional(),
   contractWebhookUrl: emptyOrUrl.optional(),

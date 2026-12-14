@@ -317,9 +317,10 @@ model Settings {
   elevenLabsResourcePrefix   String  @default("painel_vendas")
   elevenLabsLlmModel         String  @default("")
   elevenLabsTtsModelId       String  @default("")
-  elevenLabsPhoneFormat      String  @default("e164")
-  elevenLabsPhoneTrunkPrefix String  @default("99999")
-  prospectingTextWebhookUrl  String  @default("")
+  elevenLabsPhoneFormat        String  @default("e164")
+  elevenLabsPhoneTrunkPrefix   String  @default("99999")
+  elevenLabsPhoneAlwaysAddNine Boolean @default(false)
+  prospectingTextWebhookUrl    String  @default("")
   isProspectingActive        Boolean @default(false)
 }
 

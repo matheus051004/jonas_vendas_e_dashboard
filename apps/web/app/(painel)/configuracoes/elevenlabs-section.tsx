@@ -20,6 +20,7 @@ import {
   RadioGroup,
   Select,
   Stack,
+  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -42,6 +43,7 @@ export interface ElevenLabsFormFields {
   elevenLabsTtsModelId: string;
   elevenLabsPhoneFormat: "e164" | "trunk_prefix";
   elevenLabsPhoneTrunkPrefix: string;
+  elevenLabsPhoneAlwaysAddNine: boolean;
 }
 
 interface PhoneNumberItem {
@@ -1071,6 +1073,42 @@ export function ElevenLabsSection({
               sx={{ maxWidth: 360, bgcolor: "background.paper" }}
             />
           )}
+
+          <Divider />
+
+          <Box>
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={form.elevenLabsPhoneAlwaysAddNine}
+                  onChange={(e) =>
+                    onFieldChange({ elevenLabsPhoneAlwaysAddNine: e.target.checked })
+                  }
+                />
+              }
+              label={
+                <Typography variant="body2" fontWeight={600}>
+                  Sempre incluir o dígito 9 na saída (inclusive fixos)
+                </Typography>
+              }
+            />
+            <Typography variant="caption" color="text.secondary" display="block">
+              Insere o <code>9</code> após o DDD em números de 10 dígitos (fixos ou celulares sem 9)
+              em qualquer formato de saída. Exemplo fixo <code>(62) 3333-4444</code>:{" "}
+              <code>
+                {(() => {
+                  const sample = form.elevenLabsPhoneAlwaysAddNine
+                    ? "62933334444"
+                    : "6233334444";
+                  return form.elevenLabsPhoneFormat === "trunk_prefix"
+                    ? `${form.elevenLabsPhoneTrunkPrefix.trim() || "99999"}${sample}`
+                    : `+55${sample}`;
+                })()}
+              </code>
+              .
+            </Typography>
+          </Box>
         </Stack>
       </Box>
 

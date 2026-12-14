@@ -32,27 +32,33 @@ export function formatE164Phone(phone: string): string {
  * Formata o número de destino (`to_number`) enviado à ElevenLabs conforme a configuração:
  * - "e164": formato padrão com '+' e DDI (ex.: "+5562983420314")
  * - "trunk_prefix": prefixo do tronco + DDD + número, sem '+' e sem DDI 55 (ex.: "9999962983420314")
+ * - alwaysAddNine: se true, insere o dígito 9 após o DDD em números brasileiros de 10 dígitos (fixos ou celulares sem 9)
  */
 export function formatOutboundSipPhone(
   phone: string,
   format?: string | null,
-  trunkPrefix?: string | null
+  trunkPrefix?: string | null,
+  alwaysAddNine?: boolean
 ): string {
   const normalized = normalizePhone(phone);
   if (!normalized || normalized.length < 10 || normalized.length > 15) {
     throw new Error("Telefone do lead inválido para chamada SIP.");
   }
 
+  const isBrazil =
+    normalized.startsWith("55") && (normalized.length === 12 || normalized.length === 13);
+  let nationalNumber = isBrazil ? normalized.slice(2) : normalized;
+
+  if (alwaysAddNine && isBrazil && nationalNumber.length === 10) {
+    nationalNumber = `${nationalNumber.slice(0, 2)}9${nationalNumber.slice(2)}`;
+  }
+
   if (format === "trunk_prefix") {
-    const nationalNumber =
-      normalized.startsWith("55") && (normalized.length === 12 || normalized.length === 13)
-        ? normalized.slice(2)
-        : normalized;
     const prefix = normalizeTrunkPrefix(trunkPrefix);
     return `${prefix}${nationalNumber}`;
   }
 
-  return `+${normalized}`;
+  return `+${isBrazil ? `55${nationalNumber}` : nationalNumber}`;
 }
 
 export const LEAD_DYNAMIC_VARIABLE_KEYS = [
@@ -139,7 +145,8 @@ export async function startElevenLabsSipOutboundCall(
   const toNumber = formatOutboundSipPhone(
     lead.phone,
     settings.elevenLabsPhoneFormat,
-    settings.elevenLabsPhoneTrunkPrefix
+    settings.elevenLabsPhoneTrunkPrefix,
+    settings.elevenLabsPhoneAlwaysAddNine
   );
   const voicePrompt = settings.voiceAiPrompt.trim();
   const firstMessage = settings.voiceFirstMessage.trim();

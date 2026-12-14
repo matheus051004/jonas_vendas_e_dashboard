@@ -122,6 +122,7 @@ export const SettingsElevenLabsSchema = z
       .regex(/^\d*$/, "Use apenas dígitos no prefixo do tronco")
       .max(15, "Máximo 15 dígitos")
       .default("99999"),
+    elevenLabsPhoneAlwaysAddNine: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
     if (data.elevenLabsPhoneFormat === "trunk_prefix" && !data.elevenLabsPhoneTrunkPrefix) {

@@ -73,6 +73,7 @@ interface Settings {
   elevenLabsTtsModelId: string;
   elevenLabsPhoneFormat: "e164" | "trunk_prefix";
   elevenLabsPhoneTrunkPrefix: string;
+  elevenLabsPhoneAlwaysAddNine: boolean;
   agentWebhookUrl: string;
   outboundWebhookUrl: string;
   contractWebhookUrl: string;
@@ -149,6 +150,7 @@ const ELEVENLABS_FIELDS: (keyof Settings)[] = [
   "elevenLabsTtsModelId",
   "elevenLabsPhoneFormat",
   "elevenLabsPhoneTrunkPrefix",
+  "elevenLabsPhoneAlwaysAddNine",
 ];
 
 const FOLLOWUP_FIELDS: (keyof Settings)[] = [
@@ -461,6 +463,7 @@ export default function ConfiguracoesPage() {
           elevenLabsPhoneFormat:
             data.elevenLabsPhoneFormat === "trunk_prefix" ? "trunk_prefix" : "e164",
           elevenLabsPhoneTrunkPrefix: data.elevenLabsPhoneTrunkPrefix ?? "99999",
+          elevenLabsPhoneAlwaysAddNine: Boolean(data.elevenLabsPhoneAlwaysAddNine),
           agentWebhookUrl: data.agentWebhookUrl ?? "",
           outboundWebhookUrl: data.outboundWebhookUrl ?? "",
           contractWebhookUrl: data.contractWebhookUrl ?? "",
@@ -616,6 +619,8 @@ export default function ConfiguracoesPage() {
               elevenLabsPhoneFormat: saved.elevenLabsPhoneFormat ?? prev.elevenLabsPhoneFormat,
               elevenLabsPhoneTrunkPrefix:
                 saved.elevenLabsPhoneTrunkPrefix ?? prev.elevenLabsPhoneTrunkPrefix,
+              elevenLabsPhoneAlwaysAddNine:
+                saved.elevenLabsPhoneAlwaysAddNine ?? prev.elevenLabsPhoneAlwaysAddNine,
             }
           : prev
       );
@@ -1340,6 +1345,7 @@ export default function ConfiguracoesPage() {
                 elevenLabsTtsModelId: form.elevenLabsTtsModelId,
                 elevenLabsPhoneFormat: form.elevenLabsPhoneFormat,
                 elevenLabsPhoneTrunkPrefix: form.elevenLabsPhoneTrunkPrefix,
+                elevenLabsPhoneAlwaysAddNine: form.elevenLabsPhoneAlwaysAddNine,
               }}
               fieldErrors={fieldErrors}
               onFieldChange={handleElevenLabsFieldChange}
