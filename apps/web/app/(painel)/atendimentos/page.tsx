@@ -40,6 +40,8 @@ import MicIcon from "@mui/icons-material/Mic";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import CircleIcon from "@mui/icons-material/Circle";
 import ScheduleSendIcon from "@mui/icons-material/ScheduleSend";
+import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk";
+import DownloadIcon from "@mui/icons-material/Download";
 
 import PersonIcon from "@mui/icons-material/Person";
 import { formatMinutes, DEFAULT_FOLLOW_UP_INTERVALS } from "@/lib/formatters";
@@ -198,6 +200,54 @@ function formatDayLabel(iso: string) {
 
 function MessageBubble({ message }: { message: ChatMessage }) {
   if (message.role === "system") {
+    if (message.kind === "audio" && message.hasAudio) {
+      return (
+        <Box sx={{ alignSelf: "center", width: "100%", maxWidth: 420, py: 0.5 }}>
+          <Paper
+            variant="outlined"
+            sx={{
+              px: 1.75,
+              py: 1.25,
+              borderRadius: 2,
+              bgcolor: "action.hover",
+            }}
+          >
+            <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="space-between" mb={0.75}>
+              <Stack direction="row" spacing={0.75} alignItems="center" minWidth={0}>
+                <PhoneInTalkIcon fontSize="small" color="primary" />
+                <Typography variant="caption" fontWeight={600} color="text.primary" noWrap>
+                  {message.content || "Gravação da ligação"}
+                </Typography>
+              </Stack>
+              <Tooltip title="Baixar gravação">
+                <IconButton
+                  size="small"
+                  component="a"
+                  href={`/api/messages/${message.id}/audio?download=1`}
+                >
+                  <DownloadIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+            <Box
+              component="audio"
+              controls
+              preload="metadata"
+              src={`/api/messages/${message.id}/audio`}
+              sx={{ width: "100%", height: 36, display: "block" }}
+            />
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: "block", textAlign: "right", mt: 0.5, fontSize: "0.68rem" }}
+            >
+              {formatBubbleTime(message.createdAt)}
+            </Typography>
+          </Paper>
+        </Box>
+      );
+    }
+
     return (
       <Box sx={{ alignSelf: "center", maxWidth: "85%", py: 0.5 }}>
         <Typography

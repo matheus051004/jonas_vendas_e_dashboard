@@ -20,6 +20,7 @@ import {
   startElevenLabsSipOutboundCall,
   finalizeUnansweredProspect,
   prepareCallResultWaiter,
+  syncProspectCallAudioFromElevenLabs,
   pauseProspecting,
   deactivateProspectingIfIdle,
   ensureHubsoftTokenScheduler,
@@ -229,6 +230,19 @@ setInterval(() => {
   void recoverStuckProspectingCalls();
 }, 5 * 60 * 1000).unref();
 
+const CALL_AUDIO_FALLBACK_DELAY_MS = 10_000;
+
+function scheduleCallAudioFallback(leadId: string) {
+  setTimeout(() => {
+    void syncProspectCallAudioFromElevenLabs(leadId).catch((err) => {
+      console.warn(
+        `[prospecting] Fallback de gravação falhou para lead ${leadId}:`,
+        err instanceof Error ? err.message : err
+      );
+    });
+  }, CALL_AUDIO_FALLBACK_DELAY_MS).unref();
+}
+
 const prospectingWorker = new Worker<ProspectingCallJob>(
   QUEUE_NAMES.prospecting,
   async (job) => {
@@ -309,6 +323,7 @@ const prospectingWorker = new Worker<ProspectingCallJob>(
         elevenLabsSipCallId: null,
         callDurationSecs: null,
         callSummary: null,
+        callAudioMessageId: null,
       },
     });
     if (claimed.count === 0) {
@@ -350,6 +365,10 @@ const prospectingWorker = new Worker<ProspectingCallJob>(
               notes: "Lead atendeu a chamada de voz (ElevenLabs).",
             },
           });
+
+          // Fallback não-bloqueante: caso o webhook post_call_audio não chegue (ex.: agente não reprovisionado),
+          // tenta baixar a gravação via API REST da ElevenLabs após 10s.
+          scheduleCallAudioFallback(lead.id);
         } else {
           const reason = result.timeout
             ? "Timeout aguardando retorno da chamada (15 min)"

@@ -43,6 +43,9 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import VolumeUpIcon from "@mui/icons-material/VolumeUp";
+import DownloadIcon from "@mui/icons-material/Download";
+import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
 import { ProspectLeadFormSchema } from "@/lib/crud-schemas";
 import { firstFieldError, submitJson, zodFieldErrors, type FieldErrors } from "@/lib/form-errors";
 
@@ -68,6 +71,7 @@ interface ProspectLead {
   elevenLabsConversationId: string | null;
   callDurationSecs: number | null;
   callSummary: string | null;
+  callAudioMessageId: string | null;
   clientId: string | null;
   client?: {
     id: string;
@@ -241,6 +245,9 @@ export default function ProspeccaoPage() {
   const [deleteTarget, setDeleteTarget] = React.useState<
     { type: "single"; lead: ProspectLead } | { type: "bulk"; ids: string[] } | null
   >(null);
+
+  const [audioModalLead, setAudioModalLead] = React.useState<ProspectLead | null>(null);
+  const [syncingAudioLeadId, setSyncingAudioLeadId] = React.useState<string | null>(null);
 
   const [campaignActionLoading, setCampaignActionLoading] = React.useState(false);
 
@@ -527,6 +534,44 @@ export default function ProspeccaoPage() {
     }
   }
 
+  async function handleSyncCallAudio(lead: ProspectLead, openPlayerAfter = false) {
+    setSyncingAudioLeadId(lead.id);
+    try {
+      const res = await fetch(`/api/prospeccao/${lead.id}/audio`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.messageId) {
+        setSnackbar({
+          open: true,
+          message: data.error || "Não foi possível baixar a gravação da ElevenLabs.",
+          severity: "error",
+        });
+        return;
+      }
+
+      const updatedLead: ProspectLead = { ...lead, callAudioMessageId: data.messageId };
+      setLeads((prev) => prev.map((item) => (item.id === lead.id ? updatedLead : item)));
+      setEditingLead((prev) => (prev && prev.id === lead.id ? updatedLead : prev));
+      if (openPlayerAfter) {
+        setAudioModalLead(updatedLead);
+      }
+      setSnackbar({
+        open: true,
+        message: data.duplicate
+          ? "Gravação já estava salva no banco."
+          : "Gravação baixada e salva no banco com sucesso!",
+        severity: "success",
+      });
+    } catch {
+      setSnackbar({
+        open: true,
+        message: "Erro de rede ao baixar gravação da ElevenLabs.",
+        severity: "error",
+      });
+    } finally {
+      setSyncingAudioLeadId(null);
+    }
+  }
+
   async function handleImportSubmit() {
     if (!importFile) return;
     setImporting(true);
@@ -718,7 +763,7 @@ export default function ProspeccaoPage() {
     {
       field: "actions",
       headerName: "Ações",
-      width: 120,
+      width: 152,
       sortable: false,
       renderCell: (params) => {
         const lead = params.row as ProspectLead;
@@ -727,8 +772,37 @@ export default function ProspeccaoPage() {
           lead.status === "ATENDEU" ||
           lead.status === "TEXTO_ENVIADO" ||
           lead.status === "EM_CHAMADA";
+        const isSyncingAudio = syncingAudioLeadId === lead.id;
         return (
-          <Stack direction="row" spacing={0.5}>
+          <Stack direction="row" spacing={0.25}>
+            {lead.callAudioMessageId ? (
+              <Tooltip title="Ouvir gravação da ligação">
+                <IconButton
+                  size="small"
+                  color="secondary"
+                  onClick={() => setAudioModalLead(lead)}
+                >
+                  <VolumeUpIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : lead.elevenLabsConversationId ? (
+              <Tooltip title="Baixar gravação da ElevenLabs">
+                <span>
+                  <IconButton
+                    size="small"
+                    color="info"
+                    disabled={isSyncingAudio}
+                    onClick={() => void handleSyncCallAudio(lead, true)}
+                  >
+                    {isSyncingAudio ? (
+                      <CircularProgress size={16} />
+                    ) : (
+                      <CloudDownloadIcon fontSize="small" />
+                    )}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            ) : null}
             <Tooltip
               title={
                 lead.status === "EM_CHAMADA"
@@ -1251,6 +1325,46 @@ export default function ProspeccaoPage() {
                       {editingLead.callSummary}
                     </Typography>
                   )}
+                  <Box sx={{ mt: 1.25 }}>
+                    {editingLead.callAudioMessageId ? (
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                        <Box
+                          component="audio"
+                          controls
+                          preload="metadata"
+                          src={`/api/prospeccao/${editingLead.id}/audio?v=${encodeURIComponent(editingLead.callAudioMessageId)}`}
+                          sx={{ width: "100%", maxWidth: 360, height: 36, display: "block" }}
+                        />
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<DownloadIcon />}
+                          component="a"
+                          href={`/api/prospeccao/${editingLead.id}/audio?download=1&v=${encodeURIComponent(editingLead.callAudioMessageId)}`}
+                        >
+                          Baixar MP3
+                        </Button>
+                      </Stack>
+                    ) : (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={
+                          syncingAudioLeadId === editingLead.id ? (
+                            <CircularProgress size={14} />
+                          ) : (
+                            <CloudDownloadIcon />
+                          )
+                        }
+                        disabled={syncingAudioLeadId === editingLead.id}
+                        onClick={() => void handleSyncCallAudio(editingLead, false)}
+                      >
+                        {syncingAudioLeadId === editingLead.id
+                          ? "Baixando gravação..."
+                          : "Baixar gravação da ElevenLabs"}
+                      </Button>
+                    )}
+                  </Box>
                 </Alert>
               </Grid>
             )}
@@ -1260,6 +1374,65 @@ export default function ProspeccaoPage() {
           <Button onClick={() => setLeadModalOpen(false)}>Cancelar</Button>
           <Button variant="contained" onClick={() => void handleSaveLead()}>
             {editingLead ? "Salvar Alterações" : "Cadastrar Lead"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* MODAL: Player de Gravação da Ligação */}
+      <Dialog
+        open={!!audioModalLead}
+        onClose={() => setAudioModalLead(null)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>Gravação da Ligação</DialogTitle>
+        <DialogContent dividers>
+          {audioModalLead && (
+            <Stack spacing={1.5}>
+              <Box>
+                <Typography variant="subtitle1" fontWeight={600}>
+                  {audioModalLead.name}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {audioModalLead.phone}
+                  {audioModalLead.callDurationSecs != null
+                    ? ` • Duração: ${audioModalLead.callDurationSecs}s`
+                    : ""}
+                  {audioModalLead.calledAt
+                    ? ` • ${new Date(audioModalLead.calledAt).toLocaleString("pt-BR")}`
+                    : ""}
+                </Typography>
+              </Box>
+              <Box
+                component="audio"
+                controls
+                preload="metadata"
+                src={`/api/prospeccao/${audioModalLead.id}/audio${audioModalLead.callAudioMessageId ? `?v=${encodeURIComponent(audioModalLead.callAudioMessageId)}` : ""}`}
+                sx={{ width: "100%", height: 40, display: "block" }}
+              />
+              {audioModalLead.callSummary && (
+                <Paper variant="outlined" sx={{ p: 1.5, bgcolor: "action.hover" }}>
+                  <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
+                    Resumo da ligação
+                  </Typography>
+                  <Typography variant="body2">{audioModalLead.callSummary}</Typography>
+                </Paper>
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          {audioModalLead && (
+            <Button
+              startIcon={<DownloadIcon />}
+              component="a"
+              href={`/api/prospeccao/${audioModalLead.id}/audio?download=1${audioModalLead.callAudioMessageId ? `&v=${encodeURIComponent(audioModalLead.callAudioMessageId)}` : ""}`}
+            >
+              Baixar MP3
+            </Button>
+          )}
+          <Button variant="contained" onClick={() => setAudioModalLead(null)}>
+            Fechar
           </Button>
         </DialogActions>
       </Dialog>

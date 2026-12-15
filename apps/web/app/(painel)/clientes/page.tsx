@@ -507,13 +507,24 @@ export default function ClientesPage() {
                   {m.kind === "audio" && <Chip label="áudio" size="small" variant="outlined" />}
                 </Stack>
                 {m.kind === "audio" && m.hasAudio && (
-                  <Box
-                    component="audio"
-                    controls
-                    preload="metadata"
-                    src={`/api/messages/${m.id}/audio`}
-                    sx={{ width: "100%", maxWidth: 360, height: 36, mb: 0.75, display: "block" }}
-                  />
+                  <Stack direction="row" spacing={1} alignItems="center" mb={0.75}>
+                    <Box
+                      component="audio"
+                      controls
+                      preload="metadata"
+                      src={`/api/messages/${m.id}/audio`}
+                      sx={{ width: "100%", maxWidth: 360, height: 36, display: "block" }}
+                    />
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      component="a"
+                      href={`/api/messages/${m.id}/audio?download=1`}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      Baixar
+                    </Button>
+                  </Stack>
                 )}
                 {!(m.kind === "audio" && m.hasAudio && m.content === "[áudio]") && (
                   <Typography variant="body2">{m.content}</Typography>

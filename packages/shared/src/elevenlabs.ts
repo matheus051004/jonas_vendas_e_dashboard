@@ -4,6 +4,8 @@ import { getSettings } from "./settings";
 import { normalizePhone } from "./prospect-services";
 
 const ELEVENLABS_SIP_OUTBOUND_URL = "https://api.elevenlabs.io/v1/convai/sip-trunk/outbound-call";
+const ELEVENLABS_CONVERSATION_AUDIO_BASE_URL = "https://api.elevenlabs.io/v1/convai/conversations";
+export const MAX_ELEVENLABS_CALL_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export interface ElevenLabsOutboundCallResult {
   conversationId: string | null;
@@ -215,6 +217,70 @@ export async function startElevenLabsSipOutboundCall(
     sipCallId: parsed?.sip_call_id ?? null,
     message: parsed?.message ?? "Chamada SIP iniciada",
   };
+}
+
+export interface ElevenLabsConversationAudioResult {
+  data: Buffer;
+  mimeType: string;
+}
+
+/**
+ * Baixa o áudio completo (MP3) de uma conversa encerrada na ElevenLabs via REST API.
+ */
+export async function fetchElevenLabsConversationAudio(
+  conversationId: string
+): Promise<ElevenLabsConversationAudioResult> {
+  const trimmedId = conversationId.trim();
+  if (!trimmedId) {
+    throw new Error("Conversation ID da ElevenLabs não informado.");
+  }
+
+  const settings = await getSettings({ bypassCache: true });
+  const apiKey = (settings.elevenLabsApiKey || process.env.ELEVENLABS_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error(
+      "API Key da ElevenLabs não configurada em Settings (ou ELEVENLABS_API_KEY)."
+    );
+  }
+
+  const url = `${ELEVENLABS_CONVERSATION_AUDIO_BASE_URL}/${encodeURIComponent(trimmedId)}/audio`;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      "xi-api-key": apiKey,
+    },
+    signal: AbortSignal.timeout(60_000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(
+      `Falha ao baixar gravação da ElevenLabs (${res.status}): ${errText.slice(0, 300) || res.statusText}`
+    );
+  }
+
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declaredSize = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(declaredSize) && declaredSize > MAX_ELEVENLABS_CALL_AUDIO_BYTES) {
+      throw new Error("A gravação excede o tamanho máximo suportado (25 MB).");
+    }
+  }
+
+  const arrayBuffer = await res.arrayBuffer();
+  const data = Buffer.from(arrayBuffer);
+  if (data.byteLength === 0) {
+    throw new Error("A ElevenLabs retornou um arquivo de áudio vazio.");
+  }
+  if (data.byteLength > MAX_ELEVENLABS_CALL_AUDIO_BYTES) {
+    throw new Error("A gravação excede o tamanho máximo suportado (25 MB).");
+  }
+
+  const rawContentType = res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  const mimeType =
+    rawContentType && rawContentType.startsWith("audio/") ? rawContentType : "audio/mpeg";
+
+  return { data, mimeType };
 }
 
 /**

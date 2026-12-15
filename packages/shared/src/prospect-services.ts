@@ -8,7 +8,11 @@ import {
 import { updateSettings, getSettings, invalidateSettingsCache } from "./settings";
 import { sendProspectingTextWebhook } from "./webhooks";
 import { addSystemLog } from "./logger";
-import { saveMessage } from "./messages";
+import { publishMessageChatEvent, saveMessage } from "./messages";
+import {
+  fetchElevenLabsConversationAudio,
+  MAX_ELEVENLABS_CALL_AUDIO_BYTES,
+} from "./elevenlabs";
 import type { ElevenLabsWebhookEvent, ProspectLeadInput } from "./types";
 
 function normalizeSinglePhoneToken(raw: string): string {
@@ -935,9 +939,156 @@ export async function finalizeUnansweredProspect(
 }
 
 function extractDynamicVariables(event: ElevenLabsWebhookEvent): Record<string, unknown> {
+  if (event.type === "post_call_audio") {
+    return {};
+  }
   const fromInit = event.data.conversation_initiation_client_data?.dynamic_variables;
   const fromTop = event.data.dynamic_variables;
   return { ...(fromTop ?? {}), ...(fromInit ?? {}) };
+}
+
+export interface SaveProspectCallAudioResult {
+  saved: boolean;
+  duplicate?: boolean;
+  messageId: string | null;
+}
+
+function formatCallRecordingLabel(durationSecs?: number | null): string {
+  if (typeof durationSecs === "number" && Number.isFinite(durationSecs) && durationSecs > 0) {
+    const mins = Math.floor(durationSecs / 60);
+    const secs = Math.round(durationSecs % 60);
+    const formatted = mins > 0 ? `${mins}m${String(secs).padStart(2, "0")}s` : `${secs}s`;
+    return `Gravação da ligação de prospecção (${formatted})`;
+  }
+  return "Gravação da ligação de prospecção";
+}
+
+/**
+ * Salva a gravação da chamada de prospecção no banco (Message.audioData) e vincula ao ProspectLead.
+ * Garante idempotência (sem duplicar mensagens) mesmo sob corridas entre webhook e fallback REST.
+ */
+export async function saveProspectCallAudio(
+  leadId: string,
+  audioData: Buffer | Uint8Array,
+  options?: {
+    mimeType?: string;
+    conversationId?: string | null;
+    durationSecs?: number | null;
+  }
+): Promise<SaveProspectCallAudioResult> {
+  if (!audioData || audioData.byteLength === 0) {
+    throw new Error("Áudio da ligação vazio.");
+  }
+  if (audioData.byteLength > MAX_ELEVENLABS_CALL_AUDIO_BYTES) {
+    throw new Error("A gravação excede o tamanho máximo suportado (25 MB).");
+  }
+
+  const lead = await prisma.prospectLead.findUnique({ where: { id: leadId } });
+  if (!lead) {
+    return { saved: false, messageId: null };
+  }
+
+  if (lead.callAudioMessageId) {
+    return { saved: false, duplicate: true, messageId: lead.callAudioMessageId };
+  }
+
+  const clientId = lead.clientId ?? (await ensureClientForProspect(lead)).id;
+  const mimeType = options?.mimeType?.trim() || "audio/mpeg";
+  const label = formatCallRecordingLabel(options?.durationSecs ?? lead.callDurationSecs);
+
+  const message = await saveMessage(
+    clientId,
+    "system",
+    label,
+    "audio",
+    {
+      data: audioData,
+      mimeType,
+    },
+    undefined,
+    { publishEvent: false }
+  );
+
+  const conversationGuard = options?.conversationId
+    ? {
+        OR: [
+          { elevenLabsConversationId: options.conversationId },
+          { elevenLabsConversationId: null },
+        ],
+      }
+    : {};
+
+  // Vincula atomicamente apenas se ainda não houver gravação associada a esta chamada (e sem sobrescrever redial)
+  const linked = await prisma.prospectLead.updateMany({
+    where: {
+      id: lead.id,
+      callAudioMessageId: null,
+      ...conversationGuard,
+    },
+    data: {
+      callAudioMessageId: message.id,
+      ...(options?.conversationId && !lead.elevenLabsConversationId
+        ? { elevenLabsConversationId: options.conversationId }
+        : {}),
+    },
+  });
+
+  if (linked.count === 0) {
+    // Outro processo gravou a mesma ligação concorrentemente ou o lead foi rediscado; remove a duplicata
+    await prisma.message.delete({ where: { id: message.id } }).catch(() => {});
+    const current = await prisma.prospectLead.findUnique({
+      where: { id: lead.id },
+      select: { callAudioMessageId: true },
+    });
+    return {
+      saved: false,
+      duplicate: true,
+      messageId: current?.callAudioMessageId ?? null,
+    };
+  }
+
+  await publishMessageChatEvent(clientId, message, true);
+
+  await addSystemLog({
+    level: "info",
+    source: "prospecting",
+    message: `Gravação da ligação salva para ${lead.phone} (${lead.name}, ${Math.round(audioData.byteLength / 1024)} KB).`,
+    phone: lead.phone,
+    details: {
+      leadId: lead.id,
+      messageId: message.id,
+      conversationId: options?.conversationId ?? lead.elevenLabsConversationId,
+      sizeBytes: audioData.byteLength,
+    },
+  });
+
+  return { saved: true, messageId: message.id };
+}
+
+/**
+ * Baixa a gravação da ligação na API REST da ElevenLabs e salva no banco, caso ainda não esteja salva.
+ */
+export async function syncProspectCallAudioFromElevenLabs(
+  leadId: string
+): Promise<SaveProspectCallAudioResult> {
+  const lead = await prisma.prospectLead.findUnique({ where: { id: leadId } });
+  if (!lead) {
+    throw new Error("Lead não encontrado.");
+  }
+  if (lead.callAudioMessageId) {
+    return { saved: false, duplicate: true, messageId: lead.callAudioMessageId };
+  }
+  const conversationId = lead.elevenLabsConversationId?.trim();
+  if (!conversationId) {
+    throw new Error("Este lead não possui Conversation ID da ElevenLabs registrado.");
+  }
+
+  const audio = await fetchElevenLabsConversationAudio(conversationId);
+  return saveProspectCallAudio(lead.id, audio.data, {
+    mimeType: audio.mimeType,
+    conversationId,
+    durationSecs: lead.callDurationSecs,
+  });
 }
 
 async function resolveProspectLeadForWebhook(
@@ -1028,6 +1179,64 @@ export async function processElevenLabsWebhookEvent(
   }
 
   const conversationId = event.data.conversation_id ?? null;
+
+  if (event.type === "post_call_audio") {
+    const rawBase64 = event.data.full_audio.trim();
+    const maxBase64Chars = Math.ceil((MAX_ELEVENLABS_CALL_AUDIO_BYTES * 4) / 3) + 4;
+    if (rawBase64.length > maxBase64Chars) {
+      await addSystemLog({
+        level: "warn",
+        source: "elevenlabs-webhook",
+        message: `Áudio post_call_audio ignorado por exceder 25 MB (lead=${lead.phone}, base64Length=${rawBase64.length}).`,
+        phone: lead.phone,
+        details: { conversationId, base64Length: rawBase64.length },
+      });
+      return {
+        handled: false,
+        leadId: lead.id,
+        status: lead.status,
+        reason: "audio_too_large",
+      };
+    }
+
+    const audioBuffer = Buffer.from(rawBase64, "base64");
+    if (audioBuffer.byteLength === 0) {
+      return {
+        handled: false,
+        leadId: lead.id,
+        status: lead.status,
+        reason: "empty_audio",
+      };
+    }
+    if (audioBuffer.byteLength > MAX_ELEVENLABS_CALL_AUDIO_BYTES) {
+      await addSystemLog({
+        level: "warn",
+        source: "elevenlabs-webhook",
+        message: `Áudio post_call_audio ignorado por exceder 25 MB (lead=${lead.phone}, size=${audioBuffer.byteLength}).`,
+        phone: lead.phone,
+        details: { conversationId, sizeBytes: audioBuffer.byteLength },
+      });
+      return {
+        handled: false,
+        leadId: lead.id,
+        status: lead.status,
+        reason: "audio_too_large",
+      };
+    }
+
+    const saved = await saveProspectCallAudio(lead.id, audioBuffer, {
+      mimeType: "audio/mpeg",
+      conversationId,
+      durationSecs: lead.callDurationSecs,
+    });
+
+    return {
+      handled: true,
+      duplicate: saved.duplicate,
+      leadId: lead.id,
+      status: lead.status,
+    };
+  }
 
   // Idempotência: ignora retries quando o lead não está mais EM_CHAMADA (inclusive call_initiation_failure sem conversationId)
   if (lead.status !== ProspectStatus.EM_CHAMADA) {

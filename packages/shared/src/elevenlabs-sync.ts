@@ -1247,7 +1247,7 @@ export async function provisionElevenLabsResources(
     workspace_overrides: {
       webhooks: {
         post_call_webhook_id: webhookId,
-        events: ["transcript", "call_initiation_failure"],
+        events: ["transcript", "audio", "call_initiation_failure"],
       },
     },
   };

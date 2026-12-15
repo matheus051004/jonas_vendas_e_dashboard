@@ -36,13 +36,53 @@ export async function listMessages(
   }));
 }
 
+export async function publishMessageChatEvent(
+  clientId: string,
+  message: {
+    id: string;
+    role: string;
+    content: string;
+    kind: string;
+    audioMimeType: string | null;
+    createdAt: Date;
+  },
+  hasAudioOverride?: boolean
+) {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { id: true, name: true, phone: true, stage: true },
+  });
+
+  await publishChatEvent({
+    type: "message",
+    clientId,
+    message: {
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      kind: message.kind,
+      hasAudio: hasAudioOverride ?? Boolean(message.audioMimeType),
+      createdAt: message.createdAt.toISOString(),
+    },
+    client: client
+      ? {
+          id: client.id,
+          name: client.name,
+          phone: client.phone,
+          stage: client.stage,
+        }
+      : undefined,
+  });
+}
+
 export async function saveMessage(
   clientId: string,
   role: "user" | "assistant" | "system",
   content: string,
   kind: "text" | "audio" = "text",
   audio?: SaveMessageAudio,
-  createdAt?: Date
+  createdAt?: Date,
+  options?: { publishEvent?: boolean }
 ) {
   const text = typeof content === "string" ? content : String(content ?? "");
   const audioBytes = audio?.data ? Uint8Array.from(audio.data) : undefined;
@@ -59,31 +99,9 @@ export async function saveMessage(
     },
   });
 
-  const client = await prisma.client.findUnique({
-    where: { id: clientId },
-    select: { id: true, name: true, phone: true, stage: true },
-  });
-
-  await publishChatEvent({
-    type: "message",
-    clientId,
-    message: {
-      id: message.id,
-      role: message.role,
-      content: message.content,
-      kind: message.kind,
-      hasAudio: Boolean(message.audioMimeType ?? audio),
-      createdAt: message.createdAt.toISOString(),
-    },
-    client: client
-      ? {
-          id: client.id,
-          name: client.name,
-          phone: client.phone,
-          stage: client.stage,
-        }
-      : undefined,
-  });
+  if (options?.publishEvent !== false) {
+    await publishMessageChatEvent(clientId, message, Boolean(message.audioMimeType ?? audio));
+  }
 
   return message;
 }

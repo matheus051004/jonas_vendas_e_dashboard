@@ -8,10 +8,24 @@ import {
 
 const SUPPORTED_EVENT_TYPES = new Set([
   "post_call_transcription",
+  "post_call_audio",
   "call_initiation_failure",
 ]);
 
+const MAX_WEBHOOK_BODY_BYTES = 40 * 1024 * 1024; // 40 MB (suporta post_call_audio até ~25 MB em base64)
+
 export async function POST(req: NextRequest) {
+  const contentLengthHeader = req.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declaredBytes = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_WEBHOOK_BODY_BYTES) {
+      return NextResponse.json(
+        { error: "Payload excede o tamanho máximo permitido (40 MB)" },
+        { status: 413 }
+      );
+    }
+  }
+
   const rawBody = await req.text();
   const settings = await getSettings({ bypassCache: true });
   const secret = (

@@ -327,13 +327,29 @@ export const ElevenLabsCallInitiationFailureSchema = z.object({
     .passthrough(),
 });
 
+export const ElevenLabsPostCallAudioSchema = z.object({
+  type: z.literal("post_call_audio"),
+  event_timestamp: z.number().nullish(),
+  data: z
+    .object({
+      agent_id: z.string().nullish(),
+      conversation_id: z.string().min(1),
+      full_audio: z.string().min(1),
+    })
+    .passthrough(),
+});
+
 export const ElevenLabsWebhookEventSchema = z.discriminatedUnion("type", [
   ElevenLabsPostCallTranscriptionSchema,
+  ElevenLabsPostCallAudioSchema,
   ElevenLabsCallInitiationFailureSchema,
 ]);
 
 export type ElevenLabsPostCallTranscriptionEvent = z.infer<
   typeof ElevenLabsPostCallTranscriptionSchema
+>;
+export type ElevenLabsPostCallAudioEvent = z.infer<
+  typeof ElevenLabsPostCallAudioSchema
 >;
 export type ElevenLabsCallInitiationFailureEvent = z.infer<
   typeof ElevenLabsCallInitiationFailureSchema
