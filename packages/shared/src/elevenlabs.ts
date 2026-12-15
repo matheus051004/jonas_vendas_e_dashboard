@@ -68,6 +68,7 @@ export const LEAD_DYNAMIC_VARIABLE_KEYS = [
   "client_id",
   "phone",
   "name",
+  "first_name",
   "raw_document",
   "email",
   "secondary_phone",
@@ -82,6 +83,24 @@ export const LEAD_DYNAMIC_VARIABLE_KEYS = [
 ] as const;
 
 export type LeadDynamicVariableKey = (typeof LEAD_DYNAMIC_VARIABLE_KEYS)[number];
+
+/**
+ * Extrai o primeiro nome legível (capitalizado) a partir do nome completo/razão social.
+ * Ex.: "CARLOS ROBERTO LOPES" -> "Carlos"
+ */
+export function extractFirstName(fullName: string | null | undefined): string {
+  const tokens = (fullName ?? "").normalize("NFC").trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return "";
+
+  const chosen = tokens.find((token) => /\p{L}/u.test(token));
+  if (!chosen) return "";
+
+  const cleaned = chosen.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  if (!cleaned) return "";
+
+  const [firstChar, ...rest] = Array.from(cleaned);
+  return `${(firstChar ?? "").toLocaleUpperCase("pt-BR")}${rest.join("").toLocaleLowerCase("pt-BR")}`;
+}
 
 /**
  * Monta as dynamic_variables enviadas na inicialização da chamada ElevenLabs.
@@ -106,6 +125,7 @@ export function buildLeadDynamicVariables(
     client_id: clientId,
     phone: lead.phone,
     name: lead.name,
+    first_name: extractFirstName(lead.name),
     raw_document: lead.rawDocument ?? "",
     email: lead.email ?? "",
     secondary_phone: lead.secondaryPhone ?? "",

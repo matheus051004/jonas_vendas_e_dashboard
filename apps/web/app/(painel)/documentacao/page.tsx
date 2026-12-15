@@ -516,6 +516,7 @@ function verifySignature(rawBody, secret, signatureHeader) {
       "client_id": "clx_client_456",
       "phone": "5561991640073",
       "name": "CARLOS ROBERTO LOPES",
+      "first_name": "Carlos",
       "raw_document": "10.666.669",
       "neighborhood": "CEILANDIA",
       "city": "BRASILIA",

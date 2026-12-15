@@ -117,6 +117,7 @@ const PROMPT_FIELDS: (keyof Settings)[] = [
 
 const ELEVENLABS_DYNAMIC_VARIABLE_DESCRIPTIONS: Record<LeadDynamicVariableKey, string> = {
   name: "Nome / razão social do lead",
+  first_name: "Primeiro nome do lead (capitalizado, ex.: Carlos)",
   phone: "Telefone principal normalizado (DDI+DDD+número)",
   raw_document: "CPF/CNPJ extraído da planilha (ou vazio)",
   email: "E-mail do lead (ou vazio)",
@@ -1106,7 +1107,7 @@ export default function ConfiguracoesPage() {
               error={!!fieldErrors.voiceFirstMessage}
               helperText={
                 fieldErrors.voiceFirstMessage ??
-                "Aceita qualquer uma das variáveis dinâmicas listadas abaixo (ex.: {{name}}, {{neighborhood}}, {{full_address}})."
+                "Aceita qualquer uma das variáveis dinâmicas listadas abaixo (ex.: {{first_name}}, {{name}}, {{neighborhood}}, {{full_address}})."
               }
               placeholder="Olá {{name}}, tudo bem? Aqui é da equipe de atendimento, estou falando com o responsável?"
               onChange={(e) => setForm({ ...form, voiceFirstMessage: e.target.value })}
