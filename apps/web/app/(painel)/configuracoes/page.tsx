@@ -52,11 +52,8 @@ import { formatMinutes, DEFAULT_FOLLOW_UP_INTERVALS } from "@/lib/formatters";
 import Grid from "@mui/material/Grid2";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ImageIcon from "@mui/icons-material/Image";
-import {
-  DEFAULT_TIMEZONE,
-  TIMEZONE_OPTIONS,
-  type LeadDynamicVariableKey,
-} from "@jonas/shared";
+import type { LeadDynamicVariableKey } from "@jonas/shared";
+import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezones";
 
 interface Settings {
   brandName: string;

@@ -39,7 +39,8 @@ import SmsIcon from "@mui/icons-material/Sms";
 import VolumeUpIcon from "@mui/icons-material/VolumeUp";
 import DownloadIcon from "@mui/icons-material/Download";
 import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
-import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS, type CallInsightsResult, type CallInsightsStatusFilter } from "@jonas/shared";
+import type { CallInsightsResult, CallInsightsStatusFilter } from "@jonas/shared";
+import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezones";
 import { ProspeccaoTabs } from "../prospeccao-tabs";
 
 type PeriodPreset = "today" | "yesterday" | "last7" | "last30" | "thisMonth" | "all" | "custom";
