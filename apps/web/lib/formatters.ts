@@ -23,3 +23,17 @@ export function formatMinutes(minutes: number): string {
   }
   return `${minutes} min`;
 }
+
+/**
+ * Formata uma duração em segundos (ex.: 84 -> "1m 24s", 45 -> "45s", 3660 -> "1h 01m").
+ */
+export function formatCallDuration(secs: number | null | undefined, empty = "—"): string {
+  if (secs === null || secs === undefined || !Number.isFinite(secs)) return empty;
+  const rounded = Math.max(0, Math.round(secs));
+  const hours = Math.floor(rounded / 3600);
+  const mins = Math.floor((rounded % 3600) / 60);
+  const rem = rounded % 60;
+  if (hours > 0) return `${hours}h ${String(mins).padStart(2, "0")}m`;
+  if (mins > 0) return `${mins}m ${String(rem).padStart(2, "0")}s`;
+  return `${rem}s`;
+}

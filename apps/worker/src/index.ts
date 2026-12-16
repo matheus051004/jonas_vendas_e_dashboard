@@ -392,7 +392,8 @@ const prospectingWorker = new Worker<ProspectingCallJob>(
             lead,
             client.id,
             reason,
-            result.conversationId ?? call.conversationId
+            result.conversationId ?? call.conversationId,
+            result.durationSecs
           );
         }
       } finally {

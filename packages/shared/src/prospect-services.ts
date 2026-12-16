@@ -1,5 +1,5 @@
 import * as xlsx from "xlsx";
-import { prisma, ProspectStatus, SaleStage, type ProspectLead } from "@jonas/db";
+import { prisma, ProspectStatus, SaleStage, type Prisma, type ProspectLead } from "@jonas/db";
 import {
   prospectingQueue,
   createRedisClient,
@@ -345,11 +345,16 @@ export async function importLeadsFromXlsxBuffer(buffer: Buffer): Promise<ImportR
   };
 }
 
+export type ProspectLeadsSortBy = "createdAt" | "calledAt" | "duration";
+
 export interface ListProspectLeadsParams {
   page?: number;
   pageSize?: number;
   search?: string;
   status?: ProspectStatus;
+  onlyWithAudio?: boolean;
+  sortBy?: ProspectLeadsSortBy;
+  sortDir?: "asc" | "desc";
 }
 
 export async function listProspectLeads(params: ListProspectLeadsParams = {}) {
@@ -357,10 +362,14 @@ export async function listProspectLeads(params: ListProspectLeadsParams = {}) {
   const pageSize = Math.min(200, Math.max(1, params.pageSize ?? 25));
   const skip = (page - 1) * pageSize;
 
-  const where: Record<string, unknown> = {};
+  const where: Prisma.ProspectLeadWhereInput = {};
 
   if (params.status) {
     where.status = params.status;
+  }
+
+  if (params.onlyWithAudio) {
+    where.callAudioMessageId = { not: null };
   }
 
   if (params.search && params.search.trim()) {
@@ -374,10 +383,22 @@ export async function listProspectLeads(params: ListProspectLeadsParams = {}) {
     ];
   }
 
+  const sortDir: "asc" | "desc" = params.sortDir === "asc" ? "asc" : "desc";
+  const orderBy: Prisma.ProspectLeadOrderByWithRelationInput[] =
+    params.sortBy === "duration"
+      ? [
+          { callDurationSecs: { sort: sortDir, nulls: "last" } },
+          { calledAt: { sort: "desc", nulls: "last" } },
+          { createdAt: "desc" },
+        ]
+      : params.sortBy === "calledAt"
+        ? [{ calledAt: { sort: sortDir, nulls: "last" } }, { createdAt: "desc" }]
+        : [{ createdAt: sortDir }];
+
   const [leads, total] = await Promise.all([
     prisma.prospectLead.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy,
       skip,
       take: pageSize,
       include: {
@@ -708,6 +729,7 @@ export interface CallResultMessage {
   answered: boolean;
   reason?: string;
   conversationId?: string | null;
+  durationSecs?: number | null;
 }
 
 export interface WaitForCallResultOutput {
@@ -715,6 +737,7 @@ export interface WaitForCallResultOutput {
   timeout: boolean;
   reason?: string;
   conversationId?: string;
+  durationSecs?: number | null;
 }
 
 function callResultChannel(leadId: string): string {
@@ -769,6 +792,10 @@ export async function prepareCallResultWaiter(
           reason: typeof data.reason === "string" ? data.reason : undefined,
           conversationId:
             typeof data.conversationId === "string" ? data.conversationId : undefined,
+          durationSecs:
+            typeof data.durationSecs === "number" && Number.isFinite(data.durationSecs)
+              ? Math.max(0, Math.round(data.durationSecs))
+              : undefined,
         });
       }
     } catch (err) {
@@ -869,7 +896,8 @@ export async function finalizeUnansweredProspect(
   lead: ProspectLead,
   clientId: string,
   reason: string,
-  conversationId?: string | null
+  conversationId?: string | null,
+  durationSecs?: number | null
 ): Promise<boolean> {
   const claimed = await prisma.prospectLead.updateMany({
     where: { id: lead.id, status: ProspectStatus.EM_CHAMADA },
@@ -877,6 +905,9 @@ export async function finalizeUnansweredProspect(
       status: ProspectStatus.NAO_ATENDEU,
       notes: reason,
       ...(conversationId ? { elevenLabsConversationId: conversationId } : {}),
+      ...(typeof durationSecs === "number" && Number.isFinite(durationSecs) && durationSecs >= 0
+        ? { callDurationSecs: Math.round(durationSecs) }
+        : {}),
     },
   });
 
@@ -1138,17 +1169,19 @@ export interface ElevenLabsWebhookProcessResult {
 async function handleUnansweredWebhookEvent(
   lead: ProspectLead,
   reason: string,
-  conversationId: string | null
+  conversationId: string | null,
+  durationSecs?: number | null
 ): Promise<ElevenLabsWebhookProcessResult> {
   const subscribers = await publishCallResult(lead.id, {
     answered: false,
     reason,
     conversationId,
+    durationSecs: durationSecs ?? null,
   });
 
   if (subscribers === 0 && lead.status === ProspectStatus.EM_CHAMADA) {
     const client = await ensureClientForProspect(lead);
-    await finalizeUnansweredProspect(lead, client.id, reason, conversationId);
+    await finalizeUnansweredProspect(lead, client.id, reason, conversationId, durationSecs);
   }
 
   return {
@@ -1285,7 +1318,7 @@ export async function processElevenLabsWebhookEvent(
           ? `Sem resposta do lead (${terminationReason})`
           : "Lead não falou na chamada (desligou ou sem resposta)";
 
-    return handleUnansweredWebhookEvent(lead, reason, conversationId);
+    return handleUnansweredWebhookEvent(lead, reason, conversationId, durationSecs);
   }
 
   // Reivindica atomicamente o lead antes de gravar mensagens para evitar duplicação em retries concorrentes

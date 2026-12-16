@@ -26,7 +26,7 @@ import {
   Typography,
 } from "@mui/material";
 import Grid from "@mui/material/Grid2";
-import { DataGrid, type GridColDef } from "@mui/x-data-grid";
+import { DataGrid, type GridColDef, type GridSortModel } from "@mui/x-data-grid";
 import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import PhoneMissedIcon from "@mui/icons-material/PhoneMissed";
@@ -39,8 +39,14 @@ import SmsIcon from "@mui/icons-material/Sms";
 import VolumeUpIcon from "@mui/icons-material/VolumeUp";
 import DownloadIcon from "@mui/icons-material/Download";
 import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
-import type { CallInsightsResult, CallInsightsStatusFilter } from "@jonas/shared";
+import type {
+  CallInsightsResult,
+  CallInsightsSortBy,
+  CallInsightsStatusFilter,
+  SortDirection,
+} from "@jonas/shared";
 import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS } from "@/lib/timezones";
+import { formatCallDuration } from "@/lib/formatters";
 import { ProspeccaoTabs } from "../prospeccao-tabs";
 
 type PeriodPreset = "today" | "yesterday" | "last7" | "last30" | "thisMonth" | "all" | "custom";
@@ -155,17 +161,6 @@ function formatDateKeyBr(dateKey: string): string {
   return `${d}/${m}/${y}`;
 }
 
-function formatDuration(secs: number | null): string {
-  if (secs === null || secs === undefined || !Number.isFinite(secs)) return "-";
-  const rounded = Math.max(0, Math.round(secs));
-  const hours = Math.floor(rounded / 3600);
-  const mins = Math.floor((rounded % 3600) / 60);
-  const rem = rounded % 60;
-  if (hours > 0) return `${hours}h ${String(mins).padStart(2, "0")}m`;
-  if (mins > 0) return `${mins}m ${String(rem).padStart(2, "0")}s`;
-  return `${rem}s`;
-}
-
 function getTimezoneLabel(tz: string): string {
   const match = TIMEZONE_OPTIONS.find((opt) => opt.value === tz);
   return match ? `${match.label}` : tz;
@@ -254,6 +249,9 @@ export default function ProspeccaoInsightsPage() {
   const [fromDate, setFromDate] = React.useState<string>("");
   const [toDate, setToDate] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<CallInsightsStatusFilter>("ALL");
+  const [onlyWithAudio, setOnlyWithAudio] = React.useState<boolean>(false);
+  const [sortBy, setSortBy] = React.useState<CallInsightsSortBy>("calledAt");
+  const [sortDir, setSortDir] = React.useState<SortDirection>("desc");
   const [searchInput, setSearchInput] = React.useState<string>("");
   const [debouncedSearch, setDebouncedSearch] = React.useState<string>("");
   const [paginationModel, setPaginationModel] = React.useState({ page: 0, pageSize: 25 });
@@ -309,6 +307,9 @@ export default function ProspeccaoInsightsPage() {
         if (fromDate) params.set("from", fromDate);
         if (toDate) params.set("to", toDate);
         if (statusFilter !== "ALL") params.set("status", statusFilter);
+        if (onlyWithAudio) params.set("onlyWithAudio", "1");
+        params.set("sortBy", sortBy);
+        params.set("sortDir", sortDir);
         if (debouncedSearch) params.set("search", debouncedSearch);
         params.set("page", String(paginationModel.page + 1));
         params.set("pageSize", String(paginationModel.pageSize));
@@ -336,7 +337,17 @@ export default function ProspeccaoInsightsPage() {
         }
       }
     },
-    [fromDate, toDate, statusFilter, debouncedSearch, paginationModel.page, paginationModel.pageSize]
+    [
+      fromDate,
+      toDate,
+      statusFilter,
+      onlyWithAudio,
+      sortBy,
+      sortDir,
+      debouncedSearch,
+      paginationModel.page,
+      paginationModel.pageSize,
+    ]
   );
 
   React.useEffect(() => {
@@ -359,13 +370,33 @@ export default function ProspeccaoInsightsPage() {
     setPaginationModel((prev) => ({ ...prev, page: 0 }));
   }
 
+  function handleSortModelChange(model: GridSortModel) {
+    const first = model[0];
+    if (!first || !first.sort) {
+      setSortBy("calledAt");
+      setSortDir("desc");
+    } else if (first.field === "callDurationSecs") {
+      setSortBy("duration");
+      setSortDir(first.sort);
+    } else {
+      setSortBy("calledAt");
+      setSortDir(first.sort);
+    }
+    setPaginationModel((prev) => ({ ...prev, page: 0 }));
+  }
+
+  const sortModel = React.useMemo<GridSortModel>(
+    () => [{ field: sortBy === "duration" ? "callDurationSecs" : "calledAt", sort: sortDir }],
+    [sortBy, sortDir]
+  );
+
   const columns = React.useMemo<GridColDef<CallInsightsResult["items"][number]>[]>(
     () => [
     {
       field: "calledAt",
       headerName: "Data / Hora",
       width: 185,
-      sortable: false,
+      sortable: true,
       renderCell: (params) => (
         <Box sx={{ py: 0.75, lineHeight: 1.3 }}>
           <Typography variant="body2" fontWeight={600}>
@@ -420,11 +451,11 @@ export default function ProspeccaoInsightsPage() {
     {
       field: "callDurationSecs",
       headerName: "Duração",
-      width: 105,
-      sortable: false,
+      width: 120,
+      sortable: true,
       renderCell: (params) => (
-        <Typography variant="body2" fontWeight={params.row.callDurationSecs ? 600 : 400}>
-          {formatDuration(params.row.callDurationSecs)}
+        <Typography variant="body2" fontWeight={params.row.callDurationSecs != null ? 600 : 400}>
+          {formatCallDuration(params.row.callDurationSecs, "-")}
         </Typography>
       ),
     },
@@ -593,10 +624,24 @@ export default function ProspeccaoInsightsPage() {
                 sx={{ fontWeight: preset === btn.key ? 700 : 500 }}
               />
             ))}
+            <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+            <Chip
+              icon={<VolumeUpIcon fontSize="small" />}
+              label="Somente com gravação"
+              clickable
+              size="small"
+              color={onlyWithAudio ? "secondary" : "default"}
+              variant={onlyWithAudio ? "filled" : "outlined"}
+              onClick={() => {
+                setOnlyWithAudio((prev) => !prev);
+                setPaginationModel((prev) => ({ ...prev, page: 0 }));
+              }}
+              sx={{ fontWeight: onlyWithAudio ? 700 : 500 }}
+            />
           </Stack>
 
           <Grid container spacing={2} alignItems="center">
-            <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
               <TextField
                 label="Data inicial"
                 type="date"
@@ -611,7 +656,7 @@ export default function ProspeccaoInsightsPage() {
                 }}
               />
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
               <TextField
                 label="Data final"
                 type="date"
@@ -626,7 +671,7 @@ export default function ProspeccaoInsightsPage() {
                 }}
               />
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
               <Select
                 size="small"
                 fullWidth
@@ -642,7 +687,28 @@ export default function ProspeccaoInsightsPage() {
                 <MenuItem value="ERRO">Erro / Falha</MenuItem>
               </Select>
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
+              <Select
+                size="small"
+                fullWidth
+                value={`${sortBy}:${sortDir}`}
+                onChange={(e) => {
+                  const [nextBy, nextDir] = String(e.target.value).split(":") as [
+                    CallInsightsSortBy,
+                    SortDirection,
+                  ];
+                  setSortBy(nextBy);
+                  setSortDir(nextDir);
+                  setPaginationModel((prev) => ({ ...prev, page: 0 }));
+                }}
+              >
+                <MenuItem value="calledAt:desc">Ordenar: Mais recentes</MenuItem>
+                <MenuItem value="calledAt:asc">Ordenar: Mais antigas</MenuItem>
+                <MenuItem value="duration:desc">Ordenar: Maior duração</MenuItem>
+                <MenuItem value="duration:asc">Ordenar: Menor duração</MenuItem>
+              </Select>
+            </Grid>
+            <Grid size={{ xs: 12, sm: 12, md: 3 }}>
               <TextField
                 size="small"
                 fullWidth
@@ -729,8 +795,8 @@ export default function ProspeccaoInsightsPage() {
         <Grid size={{ xs: 12, sm: 12, md: 2.4 }}>
           <SummaryCard
             title="Duração média (atendidas)"
-            value={formatDuration(summary?.avgDurationSecs ?? null)}
-            subtitle={`Total falado: ${formatDuration(summary?.totalDurationSecs ?? 0)}`}
+            value={formatCallDuration(summary?.avgDurationSecs ?? null, "-")}
+            subtitle={`Total falado: ${formatCallDuration(summary?.totalDurationSecs ?? 0, "0s")}`}
             color="#6a1b9a"
             icon={<AccessTimeIcon />}
           />
@@ -922,7 +988,7 @@ export default function ProspeccaoInsightsPage() {
               Histórico de ligações realizadas
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Exibindo {data?.totalItems ?? 0} registro(s) ordenados da ligação mais recente para a mais antiga
+              Exibindo {data?.totalItems ?? 0} registro(s) · clique em Data / Hora ou Duração para ordenar
             </Typography>
           </Box>
           {statusFilter !== "ALL" ? (
@@ -940,6 +1006,10 @@ export default function ProspeccaoInsightsPage() {
           paginationMode="server"
           paginationModel={paginationModel}
           onPaginationModelChange={setPaginationModel}
+          sortingMode="server"
+          sortingOrder={["desc", "asc", null]}
+          sortModel={sortModel}
+          onSortModelChange={handleSortModelChange}
           pageSizeOptions={[10, 25, 50, 100]}
           disableRowSelectionOnClick
           getRowHeight={() => "auto"}
@@ -983,7 +1053,7 @@ export default function ProspeccaoInsightsPage() {
                 </Typography>
                 {audioModalItem.callDurationSecs != null ? (
                   <Typography variant="caption" color="text.secondary">
-                    Duração: {formatDuration(audioModalItem.callDurationSecs)}
+                    Duração: {formatCallDuration(audioModalItem.callDurationSecs, "-")}
                   </Typography>
                 ) : null}
               </Box>

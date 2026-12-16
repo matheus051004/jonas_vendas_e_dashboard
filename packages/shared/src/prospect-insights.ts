@@ -8,11 +8,17 @@ export type CallInsightsStatusFilter =
   | "UNANSWERED"
   | ProspectStatus;
 
+export type CallInsightsSortBy = "calledAt" | "duration";
+export type SortDirection = "asc" | "desc";
+
 export interface CallInsightsParams {
   from?: string | null;
   to?: string | null;
   status?: CallInsightsStatusFilter;
   search?: string;
+  onlyWithAudio?: boolean;
+  sortBy?: CallInsightsSortBy;
+  sortDir?: SortDirection;
   page?: number;
   pageSize?: number;
 }
@@ -249,6 +255,16 @@ export async function getProspectCallInsights(
       tableWhere.status = statusFilter;
     }
   }
+  if (params.onlyWithAudio) {
+    tableWhere.callAudioMessageId = { not: null };
+  }
+
+  const sortBy: CallInsightsSortBy = params.sortBy === "duration" ? "duration" : "calledAt";
+  const sortDir: SortDirection = params.sortDir === "asc" ? "asc" : "desc";
+  const orderBy: Prisma.ProspectLeadOrderByWithRelationInput[] =
+    sortBy === "duration"
+      ? [{ callDurationSecs: { sort: sortDir, nulls: "last" } }, { calledAt: "desc" }]
+      : [{ calledAt: sortDir }];
 
   const page = Math.max(1, params.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 25));
@@ -271,7 +287,7 @@ export async function getProspectCallInsights(
     prisma.prospectLead.count({ where: tableWhere }),
     prisma.prospectLead.findMany({
       where: tableWhere,
-      orderBy: { calledAt: "desc" },
+      orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
       select: {

@@ -27,7 +27,7 @@ import {
   Typography,
 } from "@mui/material";
 import Grid from "@mui/material/Grid2";
-import { DataGrid, type GridColDef, type GridRowSelectionModel } from "@mui/x-data-grid";
+import { DataGrid, type GridColDef, type GridRowSelectionModel, type GridSortModel } from "@mui/x-data-grid";
 import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk";
 import PhoneCallbackIcon from "@mui/icons-material/PhoneCallback";
 import PhoneMissedIcon from "@mui/icons-material/PhoneMissed";
@@ -48,6 +48,8 @@ import DownloadIcon from "@mui/icons-material/Download";
 import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
 import { ProspectLeadFormSchema } from "@/lib/crud-schemas";
 import { firstFieldError, submitJson, zodFieldErrors, type FieldErrors } from "@/lib/form-errors";
+import { formatCallDuration } from "@/lib/formatters";
+import type { ProspectLeadsSortBy, SortDirection } from "@jonas/shared";
 import { ProspeccaoTabs } from "./prospeccao-tabs";
 
 interface ProspectLead {
@@ -210,6 +212,9 @@ export default function ProspeccaoPage() {
   const [searchTerm, setSearchTerm] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("TODOS");
+  const [onlyWithAudio, setOnlyWithAudio] = React.useState<boolean>(false);
+  const [sortBy, setSortBy] = React.useState<ProspectLeadsSortBy>("createdAt");
+  const [sortDir, setSortDir] = React.useState<SortDirection>("desc");
   const [selectedIds, setSelectedIds] = React.useState<GridRowSelectionModel>([]);
 
   // Modais
@@ -264,6 +269,16 @@ export default function ProspeccaoPage() {
     setPaginationModel((prev) => ({ ...prev, page: 0 }));
   }
 
+  const sortModel = React.useMemo<GridSortModel>(
+    () =>
+      sortBy === "duration"
+        ? [{ field: "callDurationSecs", sort: sortDir }]
+        : sortBy === "calledAt"
+          ? [{ field: "lastAction", sort: sortDir }]
+          : [],
+    [sortBy, sortDir]
+  );
+
   // Debounce na busca (ignora disparo redundante na montagem inicial)
   React.useEffect(() => {
     if (isInitialSearchMount.current) {
@@ -285,6 +300,9 @@ export default function ProspeccaoPage() {
       params.set("pageSize", String(paginationModel.pageSize));
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (statusFilter !== "TODOS") params.set("status", statusFilter);
+      if (onlyWithAudio) params.set("onlyWithAudio", "1");
+      params.set("sortBy", sortBy);
+      params.set("sortDir", sortDir);
 
       const res = await fetch(`/api/prospeccao?${params.toString()}`);
       const data = await res.json();
@@ -301,7 +319,15 @@ export default function ProspeccaoPage() {
     } finally {
       setLoading(false);
     }
-  }, [paginationModel.page, paginationModel.pageSize, debouncedSearch, statusFilter]);
+  }, [
+    paginationModel.page,
+    paginationModel.pageSize,
+    debouncedSearch,
+    statusFilter,
+    onlyWithAudio,
+    sortBy,
+    sortDir,
+  ]);
 
   React.useEffect(() => {
     void loadData();
@@ -617,6 +643,7 @@ export default function ProspeccaoPage() {
       headerName: "Lead / Razão Social",
       flex: 1.4,
       minWidth: 200,
+      sortable: false,
       renderCell: (params) => {
         const lead = params.row as ProspectLead;
         return (
@@ -638,6 +665,7 @@ export default function ProspeccaoPage() {
       headerName: "Contato",
       flex: 1.2,
       minWidth: 160,
+      sortable: false,
       renderCell: (params) => {
         const lead = params.row as ProspectLead;
         return (
@@ -664,6 +692,7 @@ export default function ProspeccaoPage() {
       headerName: "Localização",
       flex: 1.4,
       minWidth: 190,
+      sortable: false,
       valueGetter: (_value, row) => `${row.neighborhood || ""} ${row.street || ""} ${row.city || ""}`,
       renderCell: (params) => {
         const lead = params.row as ProspectLead;
@@ -685,6 +714,7 @@ export default function ProspeccaoPage() {
       field: "status",
       headerName: "Status",
       width: 240,
+      sortable: false,
       renderCell: (params) => {
         const lead = params.row as ProspectLead;
         const conf = STATUS_CONFIG[lead.status] || { label: lead.status, color: "default", icon: undefined };
@@ -731,7 +761,8 @@ export default function ProspeccaoPage() {
     {
       field: "lastAction",
       headerName: "Última Ação",
-      width: 160,
+      width: 155,
+      sortable: true,
       renderCell: (params) => {
         const lead = params.row as ProspectLead;
         if (!lead.lastAction) {
@@ -754,10 +785,25 @@ export default function ProspeccaoPage() {
             {date && (
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
                 {new Date(date).toLocaleString("pt-BR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}
-                {lead.callDurationSecs != null ? ` • ${lead.callDurationSecs}s` : ""}
               </Typography>
             )}
           </Box>
+        );
+      },
+    },
+    {
+      field: "callDurationSecs",
+      headerName: "Duração",
+      width: 115,
+      sortable: true,
+      renderCell: (params) => {
+        const lead = params.row as ProspectLead;
+        return (
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Typography variant="body2" fontWeight={lead.callDurationSecs != null ? 600 : 400}>
+              {formatCallDuration(lead.callDurationSecs)}
+            </Typography>
+          </Stack>
         );
       },
     },
@@ -1023,6 +1069,41 @@ export default function ProspeccaoPage() {
               <MenuItem value="ERRO">Erros</MenuItem>
             </Select>
 
+            <Select
+              size="small"
+              value={`${sortBy}:${sortDir}`}
+              onChange={(e) => {
+                const [nextBy, nextDir] = String(e.target.value).split(":") as [
+                  ProspectLeadsSortBy,
+                  SortDirection,
+                ];
+                setSortBy(nextBy);
+                setSortDir(nextDir);
+                setPaginationModel((prev) => ({ ...prev, page: 0 }));
+              }}
+              sx={{ minWidth: 195 }}
+            >
+              <MenuItem value="createdAt:desc">Ordenar: Mais recentes</MenuItem>
+              <MenuItem value="calledAt:desc">Ordenar: Última ligação</MenuItem>
+              <MenuItem value="calledAt:asc">Ordenar: Ligação mais antiga</MenuItem>
+              <MenuItem value="duration:desc">Ordenar: Maior duração</MenuItem>
+              <MenuItem value="duration:asc">Ordenar: Menor duração</MenuItem>
+            </Select>
+
+            <Chip
+              icon={<VolumeUpIcon fontSize="small" />}
+              label="Com gravação"
+              clickable
+              size="small"
+              color={onlyWithAudio ? "secondary" : "default"}
+              variant={onlyWithAudio ? "filled" : "outlined"}
+              onClick={() => {
+                setOnlyWithAudio((prev) => !prev);
+                setPaginationModel((prev) => ({ ...prev, page: 0 }));
+              }}
+              sx={{ fontWeight: onlyWithAudio ? 700 : 500 }}
+            />
+
             <Tooltip title="Atualizar dados">
               <IconButton onClick={() => void loadData()} size="small">
                 <RefreshIcon fontSize="small" />
@@ -1070,6 +1151,26 @@ export default function ProspeccaoPage() {
           paginationMode="server"
           paginationModel={paginationModel}
           onPaginationModelChange={setPaginationModel}
+          sortingMode="server"
+          sortingOrder={["desc", "asc", null]}
+          sortModel={sortModel}
+          onSortModelChange={(model: GridSortModel) => {
+            const first = model[0];
+            if (!first || !first.sort) {
+              setSortBy("createdAt");
+              setSortDir("desc");
+            } else if (first.field === "callDurationSecs") {
+              setSortBy("duration");
+              setSortDir(first.sort);
+            } else if (first.field === "lastAction") {
+              setSortBy("calledAt");
+              setSortDir(first.sort);
+            } else {
+              setSortBy("createdAt");
+              setSortDir("desc");
+            }
+            setPaginationModel((prev) => ({ ...prev, page: 0 }));
+          }}
           pageSizeOptions={[25, 50, 100]}
           checkboxSelection
           rowSelectionModel={selectedIds}

@@ -6,6 +6,7 @@ import {
   deleteManyProspectLeads,
   ProspectLeadSchema,
   ProspectStatus,
+  type ProspectLeadsSortBy,
 } from "@jonas/shared";
 import { z } from "zod";
 
@@ -19,8 +20,16 @@ export async function GET(req: NextRequest) {
   const parsedPageSize = Number.parseInt(searchParams.get("pageSize") || "25", 10);
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
   const pageSize = Number.isFinite(parsedPageSize) && parsedPageSize > 0 ? parsedPageSize : 25;
-  const search = searchParams.get("search") || undefined;
+  const search = searchParams.get("search")?.trim().slice(0, 200) || undefined;
   const statusParam = searchParams.get("status");
+  const rawOnlyWithAudio = searchParams.get("onlyWithAudio");
+  const onlyWithAudio = rawOnlyWithAudio === "1" || rawOnlyWithAudio === "true";
+
+  const rawSortBy = searchParams.get("sortBy");
+  const sortBy: ProspectLeadsSortBy =
+    rawSortBy === "duration" || rawSortBy === "calledAt" ? rawSortBy : "createdAt";
+  const rawSortDir = searchParams.get("sortDir");
+  const sortDir: "asc" | "desc" = rawSortDir === "asc" ? "asc" : "desc";
 
   let status: ProspectStatus | undefined = undefined;
   if (statusParam && Object.values(ProspectStatus).includes(statusParam as ProspectStatus)) {
@@ -28,7 +37,7 @@ export async function GET(req: NextRequest) {
   }
 
   const [result, metrics] = await Promise.all([
-    listProspectLeads({ page, pageSize, search, status }),
+    listProspectLeads({ page, pageSize, search, status, onlyWithAudio, sortBy, sortDir }),
     getProspectMetrics(),
   ]);
 
