@@ -98,6 +98,14 @@ export const SettingsBrandingSchema = z.object({
   colorBackground: hexColor,
 });
 
+export const SettingsTimezoneSchema = z.object({
+  timezone: z
+    .string()
+    .trim()
+    .min(1, "Selecione um fuso horário")
+    .max(64, "Fuso horário inválido"),
+});
+
 export const SettingsWebhooksSchema = z.object({
   agentWebhookUrl: emptyOrUrl,
   outboundWebhookUrl: emptyOrUrl,

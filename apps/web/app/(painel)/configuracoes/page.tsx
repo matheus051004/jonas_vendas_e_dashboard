@@ -38,6 +38,7 @@ import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import { ElevenLabsSection } from "./elevenlabs-section";
 import {
   SettingsBrandingSchema,
+  SettingsTimezoneSchema,
   SettingsElevenLabsSchema,
   SettingsWebhooksSchema,
   SettingsPromptSchema,
@@ -51,7 +52,11 @@ import { formatMinutes, DEFAULT_FOLLOW_UP_INTERVALS } from "@/lib/formatters";
 import Grid from "@mui/material/Grid2";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import ImageIcon from "@mui/icons-material/Image";
-import type { LeadDynamicVariableKey } from "@jonas/shared";
+import {
+  DEFAULT_TIMEZONE,
+  TIMEZONE_OPTIONS,
+  type LeadDynamicVariableKey,
+} from "@jonas/shared";
 
 interface Settings {
   brandName: string;
@@ -98,6 +103,7 @@ interface Settings {
   hubsoftGruposServicoIds: number[];
   hubsoftServicoStatusId: number;
   hubsoftCarne: boolean;
+  timezone: string;
 }
 
 const BRANDING_FIELDS: (keyof Settings)[] = [
@@ -508,6 +514,7 @@ export default function ConfiguracoesPage() {
           hubsoftGruposServicoIds: data.hubsoftGruposServicoIds?.length ? data.hubsoftGruposServicoIds : [835],
           hubsoftServicoStatusId: data.hubsoftServicoStatusId ?? 6,
           hubsoftCarne: data.hubsoftCarne ?? true,
+          timezone: data.timezone?.trim() || DEFAULT_TIMEZONE,
         });
       });
   }, []);
@@ -570,6 +577,24 @@ export default function ConfiguracoesPage() {
       const message = e instanceof Error ? e.message : "Falha ao processar a logo.";
       setFieldErrors((prev) => ({ ...prev, brandLogo: message }));
     }
+  }
+
+  async function handleSaveTimezone() {
+    if (!form) return;
+    setFieldErrors({});
+    const parsed = SettingsTimezoneSchema.safeParse({ timezone: form.timezone });
+    if (!parsed.success) {
+      const errors = zodFieldErrors(parsed.error);
+      setFieldErrors(errors);
+      setSnackbar({ open: true, message: firstFieldError(errors) ?? "Selecione um fuso horário válido." });
+      return;
+    }
+
+    const result = await patch(parsed.data);
+    setSnackbar({
+      open: true,
+      message: result.ok ? "Fuso horário salvo com sucesso" : `Erro ao salvar fuso horário — ${result.message}`,
+    });
   }
 
   async function handleSavePrompts() {
@@ -1041,6 +1066,59 @@ export default function ConfiguracoesPage() {
             <Stack direction="row" justifyContent="flex-end">
               <Button variant="contained" onClick={() => void handleSaveBranding()}>
                 Salvar aparência
+              </Button>
+            </Stack>
+          </SectionCard>
+
+          <SectionCard
+            title="Fuso Horário"
+            description="Define o fuso horário utilizado na exibição de datas/horas e filtros de período em Insights das Ligações, além das janelas de horário de prospecção e follow-up."
+          >
+            <FormControl fullWidth error={!!fieldErrors.timezone}>
+              <InputLabel id="settings-timezone-label">Fuso horário</InputLabel>
+              <Select
+                labelId="settings-timezone-label"
+                label="Fuso horário"
+                value={form.timezone}
+                onChange={(e) => setForm({ ...form, timezone: String(e.target.value) })}
+              >
+                {!TIMEZONE_OPTIONS.some((opt) => opt.value === form.timezone) && form.timezone ? (
+                  <MenuItem value={form.timezone}>{form.timezone}</MenuItem>
+                ) : null}
+                {TIMEZONE_OPTIONS.map((opt) => (
+                  <MenuItem key={opt.value} value={opt.value}>
+                    {opt.label} — {opt.value}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            {fieldErrors.timezone ? (
+              <Typography variant="caption" color="error">
+                {fieldErrors.timezone}
+              </Typography>
+            ) : (
+              <Typography variant="caption" color="text.secondary">
+                Horário atual neste fuso:{" "}
+                <strong>
+                  {(() => {
+                    try {
+                      return new Intl.DateTimeFormat("pt-BR", {
+                        timeZone: form.timezone,
+                        dateStyle: "short",
+                        timeStyle: "medium",
+                      }).format(new Date());
+                    } catch {
+                      return "Fuso inválido";
+                    }
+                  })()}
+                </strong>
+              </Typography>
+            )}
+
+            <Stack direction="row" justifyContent="flex-end">
+              <Button variant="contained" onClick={() => void handleSaveTimezone()}>
+                Salvar fuso horário
               </Button>
             </Stack>
           </SectionCard>
@@ -1530,7 +1608,7 @@ export default function ConfiguracoesPage() {
             </Grid>
 
             <Typography variant="body2" color="text.secondary">
-              Respeitando o horário oficial de Brasília/São Paulo (America/Sao_Paulo). Se a fila de follow-up rodar fora dessa janela, o disparo é ignorado e não perturba o lead. Deixe em branco caso deseje desativar a restrição de horário.
+              Respeitando o fuso horário configurado ({form.timezone || DEFAULT_TIMEZONE}). Se a fila de follow-up ou prospecção rodar fora dessa janela, o disparo é ignorado e não perturba o lead. Deixe em branco caso deseje desativar a restrição de horário.
             </Typography>
           </SectionCard>
 
@@ -1670,10 +1748,10 @@ export default function ConfiguracoesPage() {
                   <strong>Access Token</strong>
                   {form.hasHubsoftRefreshToken ? " + Refresh Token" : ""} armazenado com segurança no servidor.
                   {form.hubsoftTokenUpdatedAt
-                    ? ` Última geração: ${new Date(form.hubsoftTokenUpdatedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`
+                    ? ` Última geração: ${new Date(form.hubsoftTokenUpdatedAt).toLocaleString("pt-BR", { timeZone: form.timezone || DEFAULT_TIMEZONE })}.`
                     : ""}
                   {form.hubsoftTokenExpiresAt
-                    ? ` Expira em: ${new Date(form.hubsoftTokenExpiresAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`
+                    ? ` Expira em: ${new Date(form.hubsoftTokenExpiresAt).toLocaleString("pt-BR", { timeZone: form.timezone || DEFAULT_TIMEZONE })}.`
                     : ""}
                   {" O worker renova automaticamente a cada 29 dias (e refaz em caso de HTTP 401)."}
                 </>

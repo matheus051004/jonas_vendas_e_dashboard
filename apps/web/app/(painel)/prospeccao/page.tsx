@@ -48,6 +48,7 @@ import DownloadIcon from "@mui/icons-material/Download";
 import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
 import { ProspectLeadFormSchema } from "@/lib/crud-schemas";
 import { firstFieldError, submitJson, zodFieldErrors, type FieldErrors } from "@/lib/form-errors";
+import { ProspeccaoTabs } from "./prospeccao-tabs";
 
 interface ProspectLead {
   id: string;
@@ -911,6 +912,8 @@ export default function ProspeccaoPage() {
           </Button>
         </Stack>
       </Box>
+
+      <ProspeccaoTabs active="fila" />
 
       {/* Cards de Métricas */}
       <Grid container spacing={2} mb={3} columns={{ xs: 12, sm: 12, lg: 14 }}>

@@ -142,16 +142,23 @@ const followUpsWorker = new Worker<FollowUpJob>(
     }
 
     const settings = await getSettings();
-    if (!isWithinFollowUpWindow(new Date(), settings.followUpStartTime, settings.followUpEndTime)) {
+    if (
+      !isWithinFollowUpWindow(
+        new Date(),
+        settings.followUpStartTime,
+        settings.followUpEndTime,
+        settings.timezone
+      )
+    ) {
       console.log(
-        `[followups] Follow-up para ${phone} ignorado: fora da janela permitida (${settings.followUpStartTime ?? "08:00"} às ${settings.followUpEndTime ?? "20:00"} SP).`
+        `[followups] Follow-up para ${phone} ignorado: fora da janela permitida (${settings.followUpStartTime ?? "08:00"} às ${settings.followUpEndTime ?? "20:00"} ${settings.timezone}).`
       );
       await addSystemLog({
         level: "info",
         source: "worker",
-        message: `Follow-up para ${phone} ignorado: fora da janela permitida (${settings.followUpStartTime ?? "08:00"} às ${settings.followUpEndTime ?? "20:00"} SP).`,
+        message: `Follow-up para ${phone} ignorado: fora da janela permitida (${settings.followUpStartTime ?? "08:00"} às ${settings.followUpEndTime ?? "20:00"} ${settings.timezone}).`,
         phone,
-        details: { attempt, stage: client.stage },
+        details: { attempt, stage: client.stage, timezone: settings.timezone },
       });
       return;
     }
@@ -261,14 +268,21 @@ const prospectingWorker = new Worker<ProspectingCallJob>(
       return;
     }
 
-    if (!isWithinFollowUpWindow(new Date(), settings.followUpStartTime, settings.followUpEndTime)) {
+    if (
+      !isWithinFollowUpWindow(
+        new Date(),
+        settings.followUpStartTime,
+        settings.followUpEndTime,
+        settings.timezone
+      )
+    ) {
       const start = settings.followUpStartTime ?? "08:00";
       const end = settings.followUpEndTime ?? "20:00";
       console.log(
-        `[prospecting] Fora do horário permitido (${start} às ${end} SP). Pausando campanha automaticamente.`
+        `[prospecting] Fora do horário permitido (${start} às ${end} ${settings.timezone}). Pausando campanha automaticamente.`
       );
       await pauseProspecting(
-        `Prospecção pausada automaticamente: fora do horário permitido (${start} às ${end} SP).`,
+        `Prospecção pausada automaticamente: fora do horário permitido (${start} às ${end} ${settings.timezone}).`,
         { onlyIfActive: true }
       );
       return;

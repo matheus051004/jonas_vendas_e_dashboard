@@ -31,6 +31,7 @@ import MenuBookIcon from "@mui/icons-material/MenuBook";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import LogoutIcon from "@mui/icons-material/Logout";
 import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk";
+import InsightsIcon from "@mui/icons-material/Insights";
 import MenuIcon from "@mui/icons-material/Menu";
 import { logoutAction } from "@/lib/logout-action";
 import { useBranding } from "@/lib/branding";
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
   { href: "/kanban", label: "Kanban", icon: <ViewKanbanIcon /> },
   { href: "/atendimentos", label: "Atendimentos", icon: <ChatIcon /> },
   { href: "/prospeccao", label: "Prospecção", icon: <PhoneInTalkIcon /> },
+  { href: "/prospeccao/insights", label: "Insights Ligações", icon: <InsightsIcon /> },
   { href: "/clientes", label: "Clientes", icon: <PeopleIcon /> },
   { href: "/planos", label: "Planos", icon: <WifiIcon /> },
   { href: "/pacotes", label: "Pacotes", icon: <Inventory2Icon /> },

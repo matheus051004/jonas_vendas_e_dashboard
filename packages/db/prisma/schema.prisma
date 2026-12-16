@@ -324,6 +324,8 @@ model Settings {
   prospectingTextWebhookUrl    String  @default("")
   prospectingConcurrency       Int     @default(1)
   isProspectingActive          Boolean @default(false)
+  // Fuso horário IANA usado para exibir datas/horas e filtros de período (ex.: "America/Sao_Paulo").
+  timezone                     String  @default("America/Sao_Paulo")
 }
 
 model ProspectLead {
@@ -360,6 +362,7 @@ model ProspectLead {
   @@index([status])
   @@index([phone])
   @@index([createdAt])
+  @@index([calledAt])
   @@index([elevenLabsConversationId])
   @@index([callAudioMessageId])
 }

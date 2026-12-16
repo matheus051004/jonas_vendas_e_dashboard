@@ -7,6 +7,7 @@ import {
   MAX_PROSPECTING_CONCURRENCY,
   MIN_PROSPECTING_CONCURRENCY,
   getSettings,
+  isValidIanaTimeZone,
   normalizeElevenLabsPrefix,
   publishProspectingConcurrencyUpdate,
   updateSettings,
@@ -79,6 +80,11 @@ const SettingsUpdateSchema = z.object({
   hubsoftGruposServicoIds: z.array(z.number().int()).optional(),
   hubsoftServicoStatusId: z.number().int().positive().optional(),
   hubsoftCarne: z.boolean().optional(),
+  timezone: z
+    .string()
+    .trim()
+    .refine(isValidIanaTimeZone, "Fuso horário IANA inválido (ex.: America/Sao_Paulo)")
+    .optional(),
 }).superRefine((data, ctx) => {
   if (
     data.elevenLabsPhoneFormat === "trunk_prefix" &&

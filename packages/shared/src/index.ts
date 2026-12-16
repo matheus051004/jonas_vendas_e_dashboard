@@ -9,6 +9,7 @@ export * from "./agent-auth";
 export * from "./webhooks";
 export * from "./logger";
 export * from "./prospect-services";
+export * from "./prospect-insights";
 export * from "./elevenlabs";
 export * from "./elevenlabs-sync";
 export * from "./hubsoft-auth";
